@@ -3464,7 +3464,7 @@ export const listIdeas = async (): Promise<Idea[]> => {
   }
   const userId = await requireAuthenticatedUserId()
   const { data, error } = await supabase
-    .from('ideas')
+    .from('idea_notes')
     .select(IDEA_SELECT)
     .eq('user_id', userId)
     .order('created_at', { ascending: false })
@@ -3548,7 +3548,7 @@ export const createIdea = async (payload: {
   }
   const userId = await requireAuthenticatedUserId()
   const { data, error } = await supabase
-    .from('ideas')
+    .from('idea_notes')
     .insert({
       user_id: userId,
       notebook_id: payload.notebookId,
@@ -3589,7 +3589,7 @@ export const updateIdea = async (
   if (payload.bloomNote !== undefined) updates.bloom_note = payload.bloomNote
   if (payload.isPinned !== undefined) updates.is_pinned = payload.isPinned
   const { data, error } = await supabase
-    .from('ideas')
+    .from('idea_notes')
     .update(updates)
     .eq('id', ideaId)
     .select(IDEA_SELECT)
@@ -3604,7 +3604,7 @@ export const deleteIdea = async (ideaId: string): Promise<void> => {
   if (!supabase) {
     throw new Error('Supabase 客户端未配置')
   }
-  const { error } = await supabase.from('ideas').delete().eq('id', ideaId)
+  const { error } = await supabase.from('idea_notes').delete().eq('id', ideaId)
   if (error) {
     throw error
   }

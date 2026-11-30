@@ -5,7 +5,7 @@
 --
 -- 三张表：
 --   idea_notebooks  本子：一层平铺（不做嵌套），按 sort_order 排；删本子时里面的灵感回到「随手」（notebook_id 置空）。
---   ideas           灵感：content 必填，title 可空（大多数灵感就是一句话）；notebook_id 为空即「随手」——
+--   idea_notes           灵感：content 必填，title 可空（大多数灵感就是一句话）；notebook_id 为空即「随手」——
 --                   随手记下、还没归位的默认落点。
 --                   status 三段：seed 🌰 种子（刚记下）→ sprout 🌱 发芽（在想、在写）→ bloom 🌸 开花（用进作品里了）；
 --                   开花时可以写 bloom_note（开在了哪里），bloomed_at 由触发器盖戳。
@@ -18,7 +18,7 @@ set statement_timeout = '2min';
 
 -- ── 本子 ─────────────────────────────────────────────────────────────────────
 
-create table if not exists public.idea_notebooks (
+create table public.idea_notebooks (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
   name text not null,
@@ -41,7 +41,7 @@ create index if not exists idx_idea_notebooks_user_sort
 
 -- ── 灵感 ─────────────────────────────────────────────────────────────────────
 
-create table if not exists public.ideas (
+create table public.idea_notes (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
   -- 为空即「随手」：还没归位的灵感。
@@ -60,36 +60,36 @@ create table if not exists public.ideas (
   added_by text not null default 'chuanchuan',
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  constraint ideas_content_not_blank check (btrim(content) <> ''),
-  constraint ideas_content_length check (char_length(content) <= 5000),
-  constraint ideas_title_check check (title is null or (btrim(title) <> '' and char_length(title) <= 80)),
-  constraint ideas_bloom_note_length check (bloom_note is null or char_length(bloom_note) <= 300),
-  constraint ideas_tags_count check (cardinality(tags) <= 20),
-  constraint ideas_status_check check (status = any (array['seed'::text, 'sprout'::text, 'bloom'::text])),
-  constraint ideas_bloomed_at_check check (status = 'bloom' or bloomed_at is null),
-  constraint ideas_added_by_check check (added_by = any (array[
+  constraint idea_notes_content_not_blank check (btrim(content) <> ''),
+  constraint idea_notes_content_length check (char_length(content) <= 5000),
+  constraint idea_notes_title_check check (title is null or (btrim(title) <> '' and char_length(title) <= 80)),
+  constraint idea_notes_bloom_note_length check (bloom_note is null or char_length(bloom_note) <= 300),
+  constraint idea_notes_tags_count check (cardinality(tags) <= 20),
+  constraint idea_notes_status_check check (status = any (array['seed'::text, 'sprout'::text, 'bloom'::text])),
+  constraint idea_notes_bloomed_at_check check (status = 'bloom' or bloomed_at is null),
+  constraint idea_notes_added_by_check check (added_by = any (array[
     'chuanchuan'::text, 'claude'::text, 'gpt'::text, 'gemini'::text, 'codex_cli'::text, 'claude_code_cli'::text
   ]))
 );
 
-comment on table public.ideas is '灵感札记·灵感：串串的小句子、小脑洞。notebook_id 为空即随手；status 为 seed 种子 / sprout 发芽 / bloom 开花。';
-comment on column public.ideas.status is 'seed=🌰种子（刚记下）/ sprout=🌱发芽（在想、在写）/ bloom=🌸开花（用进作品里了）。';
-comment on column public.ideas.bloom_note is '开在了哪里：开花时写一句它被用到了什么地方。';
-comment on column public.ideas.added_by is '谁记下的：chuanchuan / claude / gpt / gemini / codex_cli / claude_code_cli。';
+comment on table public.idea_notes is '灵感札记·灵感：串串的小句子、小脑洞。notebook_id 为空即随手；status 为 seed 种子 / sprout 发芽 / bloom 开花。';
+comment on column public.idea_notes.status is 'seed=🌰种子（刚记下）/ sprout=🌱发芽（在想、在写）/ bloom=🌸开花（用进作品里了）。';
+comment on column public.idea_notes.bloom_note is '开在了哪里：开花时写一句它被用到了什么地方。';
+comment on column public.idea_notes.added_by is '谁记下的：chuanchuan / claude / gpt / gemini / codex_cli / claude_code_cli。';
 
-create index if not exists idx_ideas_user_notebook_created
-  on public.ideas using btree (user_id, notebook_id, created_at desc);
-create index if not exists idx_ideas_user_status
-  on public.ideas using btree (user_id, status);
-create index if not exists idx_ideas_tags
-  on public.ideas using gin (tags);
+create index if not exists idx_idea_notes_user_notebook_created
+  on public.idea_notes using btree (user_id, notebook_id, created_at desc);
+create index if not exists idx_idea_notes_user_status
+  on public.idea_notes using btree (user_id, status);
+create index if not exists idx_idea_notes_tags
+  on public.idea_notes using gin (tags);
 
 -- ── 留言 ─────────────────────────────────────────────────────────────────────
 
-create table if not exists public.idea_comments (
+create table public.idea_comments (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
-  idea_id uuid not null references public.ideas(id) on delete cascade,
+  idea_id uuid not null references public.idea_notes(id) on delete cascade,
   author text not null default 'chuanchuan',
   content text not null,
   created_at timestamptz not null default now(),
@@ -115,9 +115,9 @@ create trigger trg_idea_notebooks_updated_at
   before update on public.idea_notebooks
   for each row execute function public.set_updated_at();
 
-drop trigger if exists trg_ideas_updated_at on public.ideas;
-create trigger trg_ideas_updated_at
-  before update on public.ideas
+drop trigger if exists trg_idea_notes_updated_at on public.idea_notes;
+create trigger trg_idea_notes_updated_at
+  before update on public.idea_notes
   for each row execute function public.set_updated_at();
 
 drop trigger if exists trg_idea_comments_updated_at on public.idea_comments;
@@ -126,7 +126,7 @@ create trigger trg_idea_comments_updated_at
   for each row execute function public.set_updated_at();
 
 -- 灵感的本子必须同属一个业主；开花时盖时间戳，退回种子 / 发芽就清掉。
-create or replace function public.guard_idea()
+create function public.guard_idea()
 returns trigger
 language plpgsql
 set search_path to 'public'
@@ -156,13 +156,13 @@ $function$;
 
 revoke all on function public.guard_idea() from public, anon, authenticated;
 
-drop trigger if exists trg_ideas_guard on public.ideas;
-create trigger trg_ideas_guard
-  before insert or update on public.ideas
+drop trigger if exists trg_idea_notes_guard on public.idea_notes;
+create trigger trg_idea_notes_guard
+  before insert or update on public.idea_notes
   for each row execute function public.guard_idea();
 
 -- 留言挂的灵感也必须同属一个业主（RLS 只管 user_id 列，管不到 idea_id 指向谁）。
-create or replace function public.guard_idea_comment()
+create function public.guard_idea_comment()
 returns trigger
 language plpgsql
 set search_path to 'public'
@@ -170,7 +170,7 @@ as $function$
 declare
   idea_owner uuid;
 begin
-  select user_id into idea_owner from public.ideas where id = new.idea_id;
+  select user_id into idea_owner from public.idea_notes where id = new.idea_id;
   if idea_owner is null then
     raise exception '灵感不存在: %', new.idea_id using errcode = 'foreign_key_violation';
   end if;
@@ -191,7 +191,7 @@ create trigger trg_idea_comments_guard
 -- ── RLS：业主本人读写；service_role（MCP）绕过 RLS ─────────────────────────────
 
 alter table public.idea_notebooks enable row level security;
-alter table public.ideas enable row level security;
+alter table public.idea_notes enable row level security;
 alter table public.idea_comments enable row level security;
 
 drop policy if exists idea_notebooks_select_own on public.idea_notebooks;
@@ -208,18 +208,18 @@ drop policy if exists idea_notebooks_delete_own on public.idea_notebooks;
 create policy idea_notebooks_delete_own on public.idea_notebooks for delete to authenticated
   using ((select auth.uid()) = user_id);
 
-drop policy if exists ideas_select_own on public.ideas;
-create policy ideas_select_own on public.ideas for select to authenticated
+drop policy if exists idea_notes_select_own on public.idea_notes;
+create policy idea_notes_select_own on public.idea_notes for select to authenticated
   using ((select auth.uid()) = user_id);
-drop policy if exists ideas_insert_own on public.ideas;
-create policy ideas_insert_own on public.ideas for insert to authenticated
+drop policy if exists idea_notes_insert_own on public.idea_notes;
+create policy idea_notes_insert_own on public.idea_notes for insert to authenticated
   with check ((select auth.uid()) = user_id);
-drop policy if exists ideas_update_own on public.ideas;
-create policy ideas_update_own on public.ideas for update to authenticated
+drop policy if exists idea_notes_update_own on public.idea_notes;
+create policy idea_notes_update_own on public.idea_notes for update to authenticated
   using ((select auth.uid()) = user_id)
   with check ((select auth.uid()) = user_id);
-drop policy if exists ideas_delete_own on public.ideas;
-create policy ideas_delete_own on public.ideas for delete to authenticated
+drop policy if exists idea_notes_delete_own on public.idea_notes;
+create policy idea_notes_delete_own on public.idea_notes for delete to authenticated
   using ((select auth.uid()) = user_id);
 
 drop policy if exists idea_comments_select_own on public.idea_comments;
@@ -237,8 +237,8 @@ create policy idea_comments_delete_own on public.idea_comments for delete to aut
   using ((select auth.uid()) = user_id);
 
 revoke all on table public.idea_notebooks from anon;
-revoke all on table public.ideas from anon;
+revoke all on table public.idea_notes from anon;
 revoke all on table public.idea_comments from anon;
 grant select, insert, update, delete on table public.idea_notebooks to authenticated, service_role;
-grant select, insert, update, delete on table public.ideas to authenticated, service_role;
+grant select, insert, update, delete on table public.idea_notes to authenticated, service_role;
 grant select, insert, update, delete on table public.idea_comments to authenticated, service_role;

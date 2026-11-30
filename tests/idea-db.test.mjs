@@ -38,29 +38,29 @@ test('ideas: owner-only, three-stage status, bloom stamps and clears its time', 
   try {
     await as(db, owner)
     const idea = (await db.query(
-      `insert into public.ideas (user_id, content) values ($1, '风可以吹过我，也吹过你') returning id, status, notebook_id, bloomed_at`,
+      `insert into public.idea_notes (user_id, content) values ($1, '风可以吹过我，也吹过你') returning id, status, notebook_id, bloomed_at`,
       [owner],
     )).rows[0]
     assert.equal(idea.status, 'seed')
     assert.equal(idea.notebook_id, null)
     assert.equal(idea.bloomed_at, null)
 
-    await db.query(`update public.ideas set status = 'bloom', bloom_note = '写进了《追捕彗星》' where id = $1`, [idea.id])
-    assert.ok((await db.query('select bloomed_at from public.ideas where id = $1', [idea.id])).rows[0].bloomed_at)
-    await db.query(`update public.ideas set status = 'sprout' where id = $1`, [idea.id])
-    assert.equal((await db.query('select bloomed_at from public.ideas where id = $1', [idea.id])).rows[0].bloomed_at, null)
+    await db.query(`update public.idea_notes set status = 'bloom', bloom_note = '写进了《追捕彗星》' where id = $1`, [idea.id])
+    assert.ok((await db.query('select bloomed_at from public.idea_notes where id = $1', [idea.id])).rows[0].bloomed_at)
+    await db.query(`update public.idea_notes set status = 'sprout' where id = $1`, [idea.id])
+    assert.equal((await db.query('select bloomed_at from public.idea_notes where id = $1', [idea.id])).rows[0].bloomed_at, null)
 
-    await assert.rejects(db.query(`update public.ideas set status = 'eaten' where id = $1`, [idea.id]), /ideas_status_check/)
-    await assert.rejects(db.query(`insert into public.ideas (user_id, content) values ($1, '   ')`, [owner]), /ideas_content_not_blank/)
+    await assert.rejects(db.query(`update public.idea_notes set status = 'eaten' where id = $1`, [idea.id]), /idea_notes_status_check/)
+    await assert.rejects(db.query(`insert into public.idea_notes (user_id, content) values ($1, '   ')`, [owner]), /idea_notes_content_not_blank/)
     await assert.rejects(
-      db.query(`insert into public.ideas (user_id, content, added_by) values ($1, 'x', 'grok')`, [owner]),
-      /ideas_added_by_check/,
+      db.query(`insert into public.idea_notes (user_id, content, added_by) values ($1, 'x', 'grok')`, [owner]),
+      /idea_notes_added_by_check/,
     )
 
     await as(db, stranger)
-    assert.equal((await db.query('select * from public.ideas')).rows.length, 0)
-    await assert.rejects(db.query(`insert into public.ideas (user_id, content) values ($1, '冒名灵感')`, [owner]), /row-level security/)
-    assert.equal((await db.query("select has_table_privilege('anon', 'public.ideas', 'select') as allowed")).rows[0].allowed, false)
+    assert.equal((await db.query('select * from public.idea_notes')).rows.length, 0)
+    await assert.rejects(db.query(`insert into public.idea_notes (user_id, content) values ($1, '冒名灵感')`, [owner]), /row-level security/)
+    assert.equal((await db.query("select has_table_privilege('anon', 'public.idea_notes', 'select') as allowed")).rows[0].allowed, false)
   } finally {
     await db.close()
   }
@@ -71,16 +71,16 @@ test('notebooks: deleting one sends its ideas back to loose; ideas cannot borrow
   try {
     await as(db, owner)
     const notebook = (await db.query(`insert into public.idea_notebooks (user_id, name, icon) values ($1, '小句子', '✍️') returning id`, [owner])).rows[0]
-    const idea = (await db.query(`insert into public.ideas (user_id, notebook_id, content) values ($1, $2, '月亮') returning id`, [owner, notebook.id])).rows[0]
+    const idea = (await db.query(`insert into public.idea_notes (user_id, notebook_id, content) values ($1, $2, '月亮') returning id`, [owner, notebook.id])).rows[0]
     await db.query('delete from public.idea_notebooks where id = $1', [notebook.id])
-    assert.equal((await db.query('select notebook_id from public.ideas where id = $1', [idea.id])).rows[0].notebook_id, null)
+    assert.equal((await db.query('select notebook_id from public.idea_notes where id = $1', [idea.id])).rows[0].notebook_id, null)
 
     await as(db, stranger)
     const foreign = (await db.query(`insert into public.idea_notebooks (user_id, name) values ($1, '别人的本子') returning id`, [stranger])).rows[0]
     // service_role 绕过 RLS，靠触发器守住业主一致。
     await asMcp(db)
     await assert.rejects(
-      db.query(`insert into public.ideas (user_id, notebook_id, content) values ($1, $2, 'x')`, [owner, foreign.id]),
+      db.query(`insert into public.idea_notes (user_id, notebook_id, content) values ($1, $2, 'x')`, [owner, foreign.id]),
       /本子不属于同一业主/,
     )
   } finally {
@@ -92,7 +92,7 @@ test('comments: MCP ports can reply, comments follow their idea, and cannot hang
   const db = await setup()
   try {
     await as(db, owner)
-    const idea = (await db.query(`insert into public.ideas (user_id, content) values ($1, '仓鼠的颊囊') returning id`, [owner])).rows[0]
+    const idea = (await db.query(`insert into public.idea_notes (user_id, content) values ($1, '仓鼠的颊囊') returning id`, [owner])).rows[0]
     await db.query(`insert into public.idea_comments (user_id, idea_id, content) values ($1, $2, '主人看看')`, [owner, idea.id])
 
     await asMcp(db)
@@ -108,7 +108,7 @@ test('comments: MCP ports can reply, comments follow their idea, and cannot hang
 
     await as(db, owner)
     assert.equal((await db.query('select count(*)::int as n from public.idea_comments')).rows[0].n, 2)
-    await db.query('delete from public.ideas where id = $1', [idea.id])
+    await db.query('delete from public.idea_notes where id = $1', [idea.id])
     assert.equal((await db.query('select count(*)::int as n from public.idea_comments')).rows[0].n, 0)
 
     await as(db, stranger)

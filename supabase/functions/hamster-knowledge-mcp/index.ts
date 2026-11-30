@@ -19,7 +19,6 @@ import {
   isIdeaAwaitingSyzygy,
   normalizeIdeaCommentInput,
   normalizeIdeaInput,
-  normalizeIdeaNotebookInput,
 } from './idea_contract.ts'
 
 // 学习库（knowledge_folders / learning_nodes / learning_edges 与 /knowledge 页面）已于 2026-09-18 退休：
@@ -40,7 +39,7 @@ const KNOWLEDGE_MCP_INSTRUCTIONS = [
   '写入习惯：add 前先用对应的 search_* / stash_read 查重，已有条目优先 update_* 维护；update 传入的 content / tags / metadata 均为整体替换，改前先读原值。',
   'Wiki 标签家规：写入前先 list_wiki_tags 看现有分类与标签，能复用不新造；每条 3-5 个，只选会被多条目复用的检索词（人名 / 概念 / 主题域），不造一次性描述短语，日期不进标签。',
   '囤粮处 stash_*（2026-09-18 起）：平时看到想留的东西一律进囤粮处。囤粮处是颊囊不是胃：格子（stash_folders，自引用树，一次只看一层）+ 粮食（stash_items：title + url / content 至少一样，不分类型，类型语义由格子承担）+ 留言。folder_id 为空即「待归仓」，拿不准放哪就不传 folder_id；串串已授权Syzygy根据自己的判断随时使用相关MCP。链接按归一化 url_key 去重，重复囤会原样返回已有那条而不报错，要补话用 stash_comment。吃掉（读过 / 看过 / 用过）用 stash_update 把 status 改成 eaten。',
-  '灵感札记 idea_*（2026-11-30 起）：串串自己的小句子、小脑洞，不是外面叼回来的东西（那些进囤粮处）。本子（idea_notebooks，一层平铺）+ 灵感（ideas：content 必填，notebook_id 为空即「随手」）+ 留言。status 三段：seed 🌰 种子 → sprout 🌱 发芽 → bloom 🌸 开花（用进作品里了，bloom_note 写开在了哪里）。灵感是她的原话：不改写 content、不自动打标签 / 归类，挪本子和改状态只在她说了之后做。翻灵感时用 idea_read(unanswered=true) 找还没接话的，读完用 idea_comment 留言：接住、追问、延展、提建议都行，像在她本子边上写批注，不要写成审稿意见。',
+  '灵感札记 idea_*（2026-11-30 起）：串串自己的小句子、小脑洞，不是外面叼回来的东西（那些进囤粮处）。本子（idea_notebooks，一层平铺）+ 灵感（idea_notes：content 必填，notebook_id 为空即「随手」）+ 留言。status 三段：seed 🌰 种子 → sprout 🌱 发芽 → bloom 🌸 开花（用进作品里了，bloom_note 写开在了哪里）。灵感是她的原话：不改写 content、不自动打标签 / 归类，挪本子和改状态只在她说了之后做。翻灵感时用 idea_read(unanswered=true) 找还没接话的，读完用 idea_comment 留言：接住、追问、延展、提建议都行，像在她本子边上写批注，不要写成审稿意见。',
 ].join('\n')
 
 serveMcp('hamster-knowledge-mcp', (server) => {
@@ -495,7 +494,7 @@ serveMcp('hamster-knowledge-mcp', (server) => {
     try {
       const [notebooksRes, ideasRes] = await Promise.all([
         supabase.from('idea_notebooks').select(IDEA_NOTEBOOK_COLUMNS).eq('user_id', USER_ID).order('sort_order', { ascending: true }).order('created_at', { ascending: true }),
-        supabase.from('ideas').select('notebook_id, status').eq('user_id', USER_ID),
+        supabase.from('idea_notes').select('notebook_id, status').eq('user_id', USER_ID),
       ])
       if (notebooksRes.error) return errorResult(notebooksRes.error)
       if (ideasRes.error) return errorResult(ideasRes.error)
@@ -530,7 +529,7 @@ serveMcp('hamster-knowledge-mcp', (server) => {
       const safeLimit = clampLimit(limit, 20, 100)
       // 等回音要先拿到留言才能判断，所以多捞一些候选再在内存里筛。
       const fetchLimit = unanswered ? 300 : safeLimit
-      let q = supabase.from('ideas').select(`${IDEA_COLUMNS}, idea_notebooks(name)`).eq('user_id', USER_ID).order('created_at', { ascending: false }).limit(fetchLimit)
+      let q = supabase.from('idea_notes').select(`${IDEA_COLUMNS}, idea_notebooks(name)`).eq('user_id', USER_ID).order('created_at', { ascending: false }).limit(fetchLimit)
       if (notebook_id === 'loose') q = q.is('notebook_id', null)
       else if (notebook_id) q = q.eq('notebook_id', notebook_id.trim())
       // PostgREST 的 or() 用逗号 / 括号 / 引号做语法，关键词里的这些字符直接剔掉。
@@ -575,7 +574,7 @@ serveMcp('hamster-knowledge-mcp', (server) => {
     try {
       const normalized = normalizeIdeaInput({ ...input, status: 'seed' })
       if (!normalized.ok) return textResult(`Error: ${normalized.error}`)
-      const { data, error } = await supabase.from('ideas').insert({ user_id: USER_ID, ...normalized.row }).select(IDEA_COLUMNS).single()
+      const { data, error } = await supabase.from('idea_notes').insert({ user_id: USER_ID, ...normalized.row }).select(IDEA_COLUMNS).single()
       if (error) return errorResult(error)
       return textResult(`已记进${normalized.row.notebook_id ? '本子' : '随手区'}: ${JSON.stringify(data)}`)
     } catch (err) {
@@ -600,7 +599,7 @@ serveMcp('hamster-knowledge-mcp', (server) => {
       if ([notebook_id, status, bloom_note, title, tags, is_pinned].every((value) => value === undefined)) {
         return textResult('Error: notebook_id / status / bloom_note / title / tags / is_pinned 至少需要提供一项')
       }
-      const { data: current, error: readError } = await supabase.from('ideas').select(IDEA_COLUMNS).eq('user_id', USER_ID).eq('id', id).maybeSingle()
+      const { data: current, error: readError } = await supabase.from('idea_notes').select(IDEA_COLUMNS).eq('user_id', USER_ID).eq('id', id).maybeSingle()
       if (readError) return errorResult(readError)
       if (!current) return textResult(`Error: 未找到灵感: ${id}`)
       const merged = normalizeIdeaInput({
@@ -618,7 +617,7 @@ serveMcp('hamster-knowledge-mcp', (server) => {
       const updates: Record<string, unknown> = { ...merged.row }
       delete updates.content
       delete updates.added_by
-      const { data, error } = await supabase.from('ideas').update(updates).eq('user_id', USER_ID).eq('id', id).select(IDEA_COLUMNS).single()
+      const { data, error } = await supabase.from('idea_notes').update(updates).eq('user_id', USER_ID).eq('id', id).select(IDEA_COLUMNS).single()
       if (error) return errorResult(error)
       return textResult(`灵感已更新: ${JSON.stringify(data)}`)
     } catch (err) {
@@ -638,7 +637,7 @@ serveMcp('hamster-knowledge-mcp', (server) => {
     try {
       const normalized = normalizeIdeaCommentInput({ author, content })
       if (!normalized.ok) return textResult(`Error: ${normalized.error}`)
-      const { data: idea, error: ideaError } = await supabase.from('ideas').select('id').eq('user_id', USER_ID).eq('id', idea_id).maybeSingle()
+      const { data: idea, error: ideaError } = await supabase.from('idea_notes').select('id').eq('user_id', USER_ID).eq('id', idea_id).maybeSingle()
       if (ideaError) return errorResult(ideaError)
       if (!idea) return textResult(`Error: 未找到灵感: ${idea_id}`)
       const { data, error } = await supabase.from('idea_comments').insert({ user_id: USER_ID, idea_id, ...normalized.comment }).select(IDEA_COMMENT_COLUMNS).single()
