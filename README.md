@@ -10,7 +10,7 @@
 
 [![Version](https://img.shields.io/badge/Version-v5.3.0-pink?style=flat-square)](#)
 [![License](https://img.shields.io/badge/License-MIT-a3e635?style=flat-square)](./LICENSE)
-[![MCP Tools](https://img.shields.io/badge/MCP_Tools-101-2dd4bf?style=flat-square)](#-mcp-工具箱全部-101-个)
+[![MCP Tools](https://img.shields.io/badge/MCP_Tools-106-2dd4bf?style=flat-square)](#-mcp-工具箱全部-106-个)
 [![Edge Functions](https://img.shields.io/badge/Edge_Functions-19-8b5cf6?style=flat-square)](#-后端-edge-functions)
 [![PRs](https://img.shields.io/badge/PRs-1000+-ff69b4?style=flat-square)](#)
 [![PWA](https://img.shields.io/badge/PWA-可装进手机-f59e0b?style=flat-square)](#)
@@ -82,6 +82,7 @@
 | `/wiki` | 个人 Wiki | 分类、标签、发布状态 |
 | `/archive` | 档案库 | 嵌套分类、重要性分级、关键词 / 别名检索 |
 | `/stash` `/stash/:folderId` | 囤粮处 | 仓鼠的颊囊：格子一层一层往里点（自引用树），粮食是链接（可跳转）或文本，根级的粮食就是「待归仓」；吃掉 / 挪格子 / 留言；链接按归一化去重 |
+| `/ideas` | 灵感札记 | 串串的小句子、小脑洞：打开就能速记，先落「随手」再归进本子；🌰 种子 → 🌱 发芽 → 🌸 开花（记一句开在了哪里）；Syzygy 的批注挂在卡片下；「翻一颗」随机翻出旧灵感 |
 | `/knowledge` | 知识图谱（已退休） | 概念 / 问题 / 洞见节点的力导向可视化；2026-09-18 起退休不动，日常收纳改用囤粮处 |
 | `/novels` | 小说创作 | AI 续写、章节、大纲、人物卡、世界观 |
 | `/letters` | 信件库 | AI 生成的信件（自动 / 主动 / 定时） |
@@ -109,7 +110,7 @@
 | MCP 服务器 | 职责 | 工具数 |
 |:---|:---|:---:|
 | `hamster-mcp` | 时间轴 · 待办 · 备忘录 · 事件集 · 设备同步 · 健康步数 · 游记 | 29 |
-| `hamster-knowledge-mcp` | 知识库 · 记忆档案 · Wiki · 囤粮处 | 17 |
+| `hamster-knowledge-mcp` | 知识库 · 记忆档案 · Wiki · 囤粮处 · 灵感札记 | 22 |
 | `hamster-reading-mcp` | 阅读记录 · 书摘 · 章节 · 旁批共鸣 · 书籍问答 · 导读/总结 | 18 |
 | `hamster-lounge-mcp` | 仓鼠客厅 · 议事厅 · Syzygy 日记本 · 信箱 | 20 |
 | `hamster-life-mcp` | 高德地图 · 瑞幸 · 麦当劳 · TTS 语音 · 音乐 | 13 |
@@ -201,7 +202,7 @@ V4.1 起，两个 CLI 还各自收敛到一个持久的「正史会话」（dual
 
 ---
 
-### 🧰 MCP 工具箱（全部 101 个）
+### 🧰 MCP 工具箱（全部 106 个）
 
 > 每个 MCP 服务器都是一个独立的 Supabase Edge Function，走 JSON-RPC / MCP Streamable HTTP。
 > 鉴权优先使用 `x-hamster-mcp-key` 请求头（timing-safe 比对）或 Supabase Auth Header；`?key=` 仅为旧客户端迁移期兼容，避免新凭证进入 URL / Access Log。
@@ -267,7 +268,7 @@ npm test
 </details>
 
 <details>
-<summary><b>📚 hamster-knowledge-mcp</b> — 知识库 · 档案 · Wiki · 囤粮处（17）</summary>
+<summary><b>📚 hamster-knowledge-mcp</b> — 知识库 · 档案 · Wiki · 囤粮处 · 灵感札记（22）</summary>
 
 > 囤粮处：学习库退休后的新颊囊——不连线、不分类型，格子承担分类语义；`folder_id` 为空即「待归仓」。`stash_add` 是唯一的触发型工具（冲浪 / 聊天中看到值得留的就囤），链接按归一化 `url_key` 去重，重复囤会原样返回已有那条。学习库工具已下线（表与 `/knowledge` 页面不动，同论坛的处理方式）。
 
@@ -279,6 +280,11 @@ npm test
 | `stash_add` | 囤一条：链接或文本至少一样，没标题时从链接凑；按归一化 `url_key` 去重 |
 | `stash_update` | 改一条：挪格子（`inbox` 挪回待归仓）、吃掉 / 囤回、改标题 / 链接 / 正文 / 标签 / metadata |
 | `stash_comment` | 在某条粮食下留言或回复（串串 chuanchuan，端口用自己的名字） |
+| `idea_list_notebooks` | 列出灵感札记的本子，附每本条数与种子 / 发芽 / 开花分布，以及随手区条数 |
+| `idea_read` | 读灵感：按本子（`loose` 看随手区）/ 关键词 / 状态筛选；`unanswered` 只看还没接话的，每条随带留言 |
+| `idea_add` | 替串串代记一条灵感（原话照录，默认进随手区） |
+| `idea_update` | 按串串的意思挪本子、改状态（开花可写开在了哪里）、改标题 / 标签、置顶；不改正文 |
+| `idea_comment` | 在某条灵感下写批注或回复（端口用自己的名字） |
 | `search_wiki` | 按关键词搜索 Wiki 条目（标题 / 正文） |
 | `read_wiki` | 列出全部 Wiki 条目（默认 20 条） |
 | `list_wiki_tags` | 列出 Wiki 现有分类与标签（写入前先看，能复用不新造） |
@@ -487,7 +493,7 @@ Hamster-Nest/
 │   ├── functions/                   # Deno Edge Functions
 │   │   ├── _shared/                 #   公共库（auth 统一鉴权 / quota 额度 / time / mcp_common）
 │   │   ├── hamster-mcp/             #   时间轴 · 待办 · Feed · 备忘录 · 事件集 · 游记
-│   │   ├── hamster-knowledge-mcp/   #   知识库 · 档案 · Wiki · 囤粮处
+│   │   ├── hamster-knowledge-mcp/   #   知识库 · 档案 · Wiki · 囤粮处 · 灵感札记
 │   │   ├── hamster-reading-mcp/     #   阅读 · 书摘 · 旁批
 │   │   ├── hamster-lounge-mcp/      #   客厅 · 议事厅 · 日记本
 │   │   ├── hamster-life-mcp/        #   地图 · 咖啡 · 麦当劳 · TTS

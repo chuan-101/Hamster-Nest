@@ -65,7 +65,7 @@ const DEFAULT_ICON_ORDER = [
   "export",
 ];
 const DEFAULT_PAGE2_ICON_ORDER = ["forum", "letters", "memo", "timeline", "todo", "knowledge", "wiki", "novels", "council", "lounge", "hamster-wallet", "hamster-console"];
-const DEFAULT_PAGE3_ICON_ORDER = ["syzygy-feed", "archive", "events", "diary", "stash", "travel"];
+const DEFAULT_PAGE3_ICON_ORDER = ["syzygy-feed", "archive", "events", "diary", "stash", "travel", "ideas"];
 const PAGE_IDS: HomeLayoutPageId[] = ["page1", "page2", "page3"];
 const CORE_WIDGET_ID = "widget-checkin";
 const MAX_WIDGETS = 6;
@@ -292,6 +292,7 @@ const HomePage = ({ user, onOpenChat, hasUnreadLetters = false, mode = "default"
       { id: "diary", defaultEmoji: "📔", label: "Syzygy 日记本", route: "/diary" },
       { id: "stash", defaultEmoji: "🌰", label: "囤粮处", route: "/stash" },
       { id: "travel", defaultEmoji: "🧭", label: "游记", route: "/travel" },
+      { id: "ideas", defaultEmoji: "💡", label: "灵感札记", route: "/ideas" },
     ],
     [onOpenChat],
   );
@@ -557,6 +558,7 @@ const HomePage = ({ user, onOpenChat, hasUnreadLetters = false, mode = "default"
           diary: defaultAppIconConfigs.diary,
           stash: defaultAppIconConfigs.stash,
           travel: defaultAppIconConfigs.travel,
+          ideas: defaultAppIconConfigs.ideas,
         },
         false,
       ),

@@ -74,6 +74,7 @@ import DiaryPage from './pages/DiaryPage'
 import DiaryDayPage from './pages/DiaryDayPage'
 import StashPage from './pages/StashPage'
 import TravelPage from './pages/TravelPage'
+import IdeasPage from './pages/IdeasPage'
 import TravelTripPage from './pages/TravelTripPage'
 import TodoPage from './pages/TodoPage'
 import HamsterConsolePage from './pages/HamsterConsolePage'
@@ -2339,6 +2340,14 @@ const App = () => {
           element={
             <RequireAuth ready={authReady} user={user}>
               <StashPage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/ideas"
+          element={
+            <RequireAuth ready={authReady} user={user}>
+              <IdeasPage />
             </RequireAuth>
           }
         />
