@@ -499,6 +499,47 @@ export type StashComment = {
   updatedAt: string
 }
 
+// 灵感札记：串串的小句子、小脑洞。本子一层平铺，notebook_id 为空即「随手」；
+// status 三段：seed 🌰 种子 → sprout 🌱 发芽 → bloom 🌸 开花（bloom_note 写开在了哪里）。
+export type IdeaStatus = 'seed' | 'sprout' | 'bloom'
+
+export type IdeaNotebook = {
+  id: string
+  userId: string
+  name: string
+  icon: string | null
+  description: string | null
+  sortOrder: number
+  createdAt: string
+  updatedAt: string
+}
+
+export type Idea = {
+  id: string
+  userId: string
+  notebookId: string | null
+  title: string | null
+  content: string
+  tags: string[]
+  status: IdeaStatus
+  bloomNote: string | null
+  bloomedAt: string | null
+  isPinned: boolean
+  addedBy: string
+  createdAt: string
+  updatedAt: string
+}
+
+export type IdeaComment = {
+  id: string
+  userId: string
+  ideaId: string
+  author: string
+  content: string
+  createdAt: string
+  updatedAt: string
+}
+
 // 游记：一次旅行 = 攻略区（Syzygy 写的计划停留点，GCJ-02）+ 路线区（串串的打卡，离线补传）。
 // 对比（按计划 / 改道 / 新发现 / 跳过）是读时计算，规则在 hamster-mcp/travel_contract.ts。
 export type TravelTripStatus = 'planning' | 'ongoing' | 'done'

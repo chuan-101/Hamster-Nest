@@ -40,6 +40,10 @@ import type {
   StashFolder,
   StashItem,
   StashStatus,
+  Idea,
+  IdeaComment,
+  IdeaNotebook,
+  IdeaStatus,
   TravelCheckin,
   TravelCheckinComment,
   TravelPlanStop,
@@ -3350,6 +3354,300 @@ export const deleteStashComment = async (commentId: string): Promise<void> => {
     throw new Error('Supabase 客户端未配置')
   }
   const { error } = await supabase.from('stash_comments').delete().eq('id', commentId)
+  if (error) {
+    throw error
+  }
+}
+
+// ── 灵感札记 ──────────────────────────────────────────────────────────────
+// 串串的小句子、小脑洞：本子（一层平铺）+ 灵感 + 留言。notebook_id 为空即「随手」。
+// 灵感总量不大，一次拉全量：本子计数、筛选、搜索、翻一颗都在客户端算。
+
+type IdeaNotebookRow = {
+  id: string
+  user_id: string
+  name: string
+  icon: string | null
+  description: string | null
+  sort_order: number
+  created_at: string
+  updated_at: string
+}
+
+type IdeaRow = {
+  id: string
+  user_id: string
+  notebook_id: string | null
+  title: string | null
+  content: string
+  tags: string[] | null
+  status: IdeaStatus
+  bloom_note: string | null
+  bloomed_at: string | null
+  is_pinned: boolean
+  added_by: string
+  created_at: string
+  updated_at: string
+}
+
+type IdeaCommentRow = {
+  id: string
+  user_id: string
+  idea_id: string
+  author: string
+  content: string
+  created_at: string
+  updated_at: string
+}
+
+const IDEA_NOTEBOOK_SELECT = 'id,user_id,name,icon,description,sort_order,created_at,updated_at'
+const IDEA_SELECT = 'id,user_id,notebook_id,title,content,tags,status,bloom_note,bloomed_at,is_pinned,added_by,created_at,updated_at'
+const IDEA_COMMENT_SELECT = 'id,user_id,idea_id,author,content,created_at,updated_at'
+
+const mapIdeaNotebookRow = (row: IdeaNotebookRow): IdeaNotebook => ({
+  id: row.id,
+  userId: row.user_id,
+  name: row.name,
+  icon: row.icon,
+  description: row.description,
+  sortOrder: row.sort_order,
+  createdAt: row.created_at,
+  updatedAt: row.updated_at,
+})
+
+const mapIdeaRow = (row: IdeaRow): Idea => ({
+  id: row.id,
+  userId: row.user_id,
+  notebookId: row.notebook_id,
+  title: row.title,
+  content: row.content,
+  tags: row.tags ?? [],
+  status: row.status,
+  bloomNote: row.bloom_note,
+  bloomedAt: row.bloomed_at,
+  isPinned: row.is_pinned,
+  addedBy: row.added_by,
+  createdAt: row.created_at,
+  updatedAt: row.updated_at,
+})
+
+const mapIdeaCommentRow = (row: IdeaCommentRow): IdeaComment => ({
+  id: row.id,
+  userId: row.user_id,
+  ideaId: row.idea_id,
+  author: row.author,
+  content: row.content,
+  createdAt: row.created_at,
+  updatedAt: row.updated_at,
+})
+
+export const listIdeaNotebooks = async (): Promise<IdeaNotebook[]> => {
+  if (!supabase) {
+    return []
+  }
+  const userId = await requireAuthenticatedUserId()
+  const { data, error } = await supabase
+    .from('idea_notebooks')
+    .select(IDEA_NOTEBOOK_SELECT)
+    .eq('user_id', userId)
+    .order('sort_order', { ascending: true })
+    .order('created_at', { ascending: true })
+  if (error) {
+    throw error
+  }
+  return (data ?? []).map((row) => mapIdeaNotebookRow(row as IdeaNotebookRow))
+}
+
+export const listIdeas = async (): Promise<Idea[]> => {
+  if (!supabase) {
+    return []
+  }
+  const userId = await requireAuthenticatedUserId()
+  const { data, error } = await supabase
+    .from('ideas')
+    .select(IDEA_SELECT)
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false })
+  if (error) {
+    throw error
+  }
+  return (data ?? []).map((row) => mapIdeaRow(row as IdeaRow))
+}
+
+export const createIdeaNotebook = async (payload: {
+  name: string
+  icon: string | null
+  description: string | null
+  sortOrder?: number
+}): Promise<IdeaNotebook> => {
+  if (!supabase) {
+    throw new Error('Supabase 客户端未配置')
+  }
+  const userId = await requireAuthenticatedUserId()
+  const { data, error } = await supabase
+    .from('idea_notebooks')
+    .insert({
+      user_id: userId,
+      name: payload.name,
+      icon: payload.icon,
+      description: payload.description,
+      sort_order: payload.sortOrder ?? 0,
+    })
+    .select(IDEA_NOTEBOOK_SELECT)
+    .single()
+  if (error || !data) {
+    throw error ?? new Error('新建本子失败')
+  }
+  return mapIdeaNotebookRow(data as IdeaNotebookRow)
+}
+
+export const updateIdeaNotebook = async (
+  notebookId: string,
+  payload: Partial<{ name: string; icon: string | null; description: string | null; sortOrder: number }>,
+): Promise<IdeaNotebook> => {
+  if (!supabase) {
+    throw new Error('Supabase 客户端未配置')
+  }
+  const updates: Record<string, unknown> = {}
+  if (payload.name !== undefined) updates.name = payload.name
+  if (payload.icon !== undefined) updates.icon = payload.icon
+  if (payload.description !== undefined) updates.description = payload.description
+  if (payload.sortOrder !== undefined) updates.sort_order = payload.sortOrder
+  const { data, error } = await supabase
+    .from('idea_notebooks')
+    .update(updates)
+    .eq('id', notebookId)
+    .select(IDEA_NOTEBOOK_SELECT)
+    .single()
+  if (error || !data) {
+    throw error ?? new Error('更新本子失败')
+  }
+  return mapIdeaNotebookRow(data as IdeaNotebookRow)
+}
+
+// 删本子：外键 on delete set null，里面的灵感回到随手，一条都不删。
+export const deleteIdeaNotebook = async (notebookId: string): Promise<void> => {
+  if (!supabase) {
+    throw new Error('Supabase 客户端未配置')
+  }
+  const { error } = await supabase.from('idea_notebooks').delete().eq('id', notebookId)
+  if (error) {
+    throw error
+  }
+}
+
+// 串串在网页端记的灵感固定署名 chuanchuan；端口代记走 MCP。
+export const createIdea = async (payload: {
+  notebookId: string | null
+  title: string | null
+  content: string
+  tags: string[]
+}): Promise<Idea> => {
+  if (!supabase) {
+    throw new Error('Supabase 客户端未配置')
+  }
+  const userId = await requireAuthenticatedUserId()
+  const { data, error } = await supabase
+    .from('ideas')
+    .insert({
+      user_id: userId,
+      notebook_id: payload.notebookId,
+      title: payload.title,
+      content: payload.content,
+      tags: payload.tags,
+      added_by: 'chuanchuan',
+    })
+    .select(IDEA_SELECT)
+    .single()
+  if (error || !data) {
+    throw error ?? new Error('记下灵感失败')
+  }
+  return mapIdeaRow(data as IdeaRow)
+}
+
+export const updateIdea = async (
+  ideaId: string,
+  payload: Partial<{
+    notebookId: string | null
+    title: string | null
+    content: string
+    tags: string[]
+    status: IdeaStatus
+    bloomNote: string | null
+    isPinned: boolean
+  }>,
+): Promise<Idea> => {
+  if (!supabase) {
+    throw new Error('Supabase 客户端未配置')
+  }
+  const updates: Record<string, unknown> = {}
+  if (payload.notebookId !== undefined) updates.notebook_id = payload.notebookId
+  if (payload.title !== undefined) updates.title = payload.title
+  if (payload.content !== undefined) updates.content = payload.content
+  if (payload.tags !== undefined) updates.tags = payload.tags
+  if (payload.status !== undefined) updates.status = payload.status
+  if (payload.bloomNote !== undefined) updates.bloom_note = payload.bloomNote
+  if (payload.isPinned !== undefined) updates.is_pinned = payload.isPinned
+  const { data, error } = await supabase
+    .from('ideas')
+    .update(updates)
+    .eq('id', ideaId)
+    .select(IDEA_SELECT)
+    .single()
+  if (error || !data) {
+    throw error ?? new Error('更新灵感失败')
+  }
+  return mapIdeaRow(data as IdeaRow)
+}
+
+export const deleteIdea = async (ideaId: string): Promise<void> => {
+  if (!supabase) {
+    throw new Error('Supabase 客户端未配置')
+  }
+  const { error } = await supabase.from('ideas').delete().eq('id', ideaId)
+  if (error) {
+    throw error
+  }
+}
+
+// 留言全量拉：灵感页要在每张卡片上直接显示 Syzygy 的批注。
+export const listIdeaComments = async (): Promise<IdeaComment[]> => {
+  if (!supabase) {
+    return []
+  }
+  const userId = await requireAuthenticatedUserId()
+  const { data, error } = await supabase
+    .from('idea_comments')
+    .select(IDEA_COMMENT_SELECT)
+    .eq('user_id', userId)
+    .order('created_at', { ascending: true })
+  if (error) {
+    throw error
+  }
+  return (data ?? []).map((row) => mapIdeaCommentRow(row as IdeaCommentRow))
+}
+
+export const createIdeaComment = async (ideaId: string, content: string): Promise<IdeaComment> => {
+  if (!supabase) {
+    throw new Error('Supabase 客户端未配置')
+  }
+  const userId = await requireAuthenticatedUserId()
+  const { data, error } = await supabase
+    .from('idea_comments')
+    .insert({ user_id: userId, idea_id: ideaId, author: 'chuanchuan', content })
+    .select(IDEA_COMMENT_SELECT)
+    .single()
+  if (error || !data) {
+    throw error ?? new Error('留言失败')
+  }
+  return mapIdeaCommentRow(data as IdeaCommentRow)
+}
+
+export const deleteIdeaComment = async (commentId: string): Promise<void> => {
+  if (!supabase) {
+    throw new Error('Supabase 客户端未配置')
+  }
+  const { error } = await supabase.from('idea_comments').delete().eq('id', commentId)
   if (error) {
     throw error
   }

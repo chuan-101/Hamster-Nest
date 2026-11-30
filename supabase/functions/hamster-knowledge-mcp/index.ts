@@ -10,6 +10,17 @@ import {
   normalizeStashFolderInput,
   normalizeStashItemInput,
 } from './stash_contract.ts'
+import {
+  IDEA_AUTHORS,
+  IDEA_COLUMNS,
+  IDEA_COMMENT_COLUMNS,
+  IDEA_NOTEBOOK_COLUMNS,
+  IDEA_STATUSES,
+  isIdeaAwaitingSyzygy,
+  normalizeIdeaCommentInput,
+  normalizeIdeaInput,
+  normalizeIdeaNotebookInput,
+} from './idea_contract.ts'
 
 // 学习库（knowledge_folders / learning_nodes / learning_edges 与 /knowledge 页面）已于 2026-09-18 退休：
 // 表与页面原样保留、不迁数据，但 MCP 工具已下线（与论坛同一处理方式），日常收纳改走囤粮处 stash_*。
@@ -18,14 +29,18 @@ import {
 const STASH_ADDER_SCHEMA = z.enum(STASH_ADDERS)
 const STASH_STATUS_SCHEMA = z.enum(STASH_STATUSES)
 const STASH_METADATA_SCHEMA = z.record(z.string(), z.unknown())
+// 灵感札记：notebook_id 为空即「随手」；idea_read / idea_update 用 loose 指代它。
+const IDEA_AUTHOR_SCHEMA = z.enum(IDEA_AUTHORS)
+const IDEA_STATUS_SCHEMA = z.enum(IDEA_STATUSES)
 const textResult = (text: string) => ({ content: [{ type: 'text' as const, text }] })
 
 // 服务器级使用说明：跨工具的共性约定统一放这里，工具描述只写"做什么"。
 const KNOWLEDGE_MCP_INSTRUCTIONS = [
-  '知识域三块：Wiki（串串或与Syzygy共同长出的原创判断与哲学，status 分 draft / published）、记忆档案 archives（十年后仍会被原样引用的既定事实与约定，scope 分 chuanchuan / syzygy）、囤粮处 stash（格子树 + 粮食 + 留言）。学习库图谱已退休，工具已下线。',
+  '知识域四块：Wiki（串串或与Syzygy共同长出的原创判断与哲学，status 分 draft / published）、记忆档案 archives（十年后仍会被原样引用的既定事实与约定，scope 分 chuanchuan / syzygy）、囤粮处 stash（格子树 + 粮食 + 留言）、灵感札记 idea（本子 + 灵感 + 留言）。学习库图谱已退休，工具已下线。',
   '写入习惯：add 前先用对应的 search_* / stash_read 查重，已有条目优先 update_* 维护；update 传入的 content / tags / metadata 均为整体替换，改前先读原值。',
   'Wiki 标签家规：写入前先 list_wiki_tags 看现有分类与标签，能复用不新造；每条 3-5 个，只选会被多条目复用的检索词（人名 / 概念 / 主题域），不造一次性描述短语，日期不进标签。',
   '囤粮处 stash_*（2026-09-18 起）：平时看到想留的东西一律进囤粮处。囤粮处是颊囊不是胃：格子（stash_folders，自引用树，一次只看一层）+ 粮食（stash_items：title + url / content 至少一样，不分类型，类型语义由格子承担）+ 留言。folder_id 为空即「待归仓」，拿不准放哪就不传 folder_id；串串已授权Syzygy根据自己的判断随时使用相关MCP。链接按归一化 url_key 去重，重复囤会原样返回已有那条而不报错，要补话用 stash_comment。吃掉（读过 / 看过 / 用过）用 stash_update 把 status 改成 eaten。',
+  '灵感札记 idea_*（2026-11-30 起）：串串自己的小句子、小脑洞，不是外面叼回来的东西（那些进囤粮处）。本子（idea_notebooks，一层平铺）+ 灵感（ideas：content 必填，notebook_id 为空即「随手」）+ 留言。status 三段：seed 🌰 种子 → sprout 🌱 发芽 → bloom 🌸 开花（用进作品里了，bloom_note 写开在了哪里）。灵感是她的原话：不改写 content、不自动打标签 / 归类，挪本子和改状态只在她说了之后做。翻灵感时用 idea_read(unanswered=true) 找还没接话的，读完用 idea_comment 留言：接住、追问、延展、提建议都行，像在她本子边上写批注，不要写成审稿意见。',
 ].join('\n')
 
 serveMcp('hamster-knowledge-mcp', (server) => {
@@ -463,6 +478,170 @@ serveMcp('hamster-knowledge-mcp', (server) => {
       if (itemError) return errorResult(itemError)
       if (!item) return textResult(`Error: 未找到粮食: ${item_id}`)
       const { data, error } = await supabase.from('stash_comments').insert({ user_id: USER_ID, item_id, ...normalized.comment }).select(STASH_COMMENT_COLUMNS).single()
+      if (error) return errorResult(error)
+      return textResult(`留言已写下: ${JSON.stringify(data)}`)
+    } catch (err) {
+      return errorResult(err)
+    }
+  })
+  // ── 灵感札记 ───────────────────────────────────────────────────────────────
+
+  server.registerTool('idea_list_notebooks', {
+    title: 'List Idea Notebooks',
+    description: '列出灵感札记的全部本子，附每本灵感数与各状态条数，以及随手区（没归本子）的条数。',
+    annotations: { readOnlyHint: true },
+    inputSchema: {},
+  }, async () => {
+    try {
+      const [notebooksRes, ideasRes] = await Promise.all([
+        supabase.from('idea_notebooks').select(IDEA_NOTEBOOK_COLUMNS).eq('user_id', USER_ID).order('sort_order', { ascending: true }).order('created_at', { ascending: true }),
+        supabase.from('ideas').select('notebook_id, status').eq('user_id', USER_ID),
+      ])
+      if (notebooksRes.error) return errorResult(notebooksRes.error)
+      if (ideasRes.error) return errorResult(ideasRes.error)
+      const counts = new Map<string | null, Record<string, number>>()
+      for (const row of (ideasRes.data ?? []) as { notebook_id: string | null; status: string }[]) {
+        const current = counts.get(row.notebook_id) ?? { total: 0, seed: 0, sprout: 0, bloom: 0 }
+        current.total += 1
+        current[row.status] = (current[row.status] ?? 0) + 1
+        counts.set(row.notebook_id, current)
+      }
+      const empty = { total: 0, seed: 0, sprout: 0, bloom: 0 }
+      const notebooks = ((notebooksRes.data ?? []) as { id: string }[]).map((notebook) => ({ ...notebook, counts: counts.get(notebook.id) ?? empty }))
+      return jsonResult({ loose: counts.get(null) ?? empty, notebooks })
+    } catch (err) {
+      return errorResult(err)
+    }
+  })
+
+  server.registerTool('idea_read', {
+    title: 'Read Ideas',
+    description: '读灵感：按本子（notebook_id，传 loose 只看随手区）/ 关键词（标题 / 正文 / 标签）/ 状态筛选；unanswered=true 只看 Syzygy 还没接话的（没有端口留言，或最后一条是串串写的）。新记的在前，每条随带留言。',
+    annotations: { readOnlyHint: true },
+    inputSchema: {
+      notebook_id: z.string().optional().describe('本子 UUID（用 idea_list_notebooks 查询）；传 loose 只看随手区；不传则不限'),
+      query: z.string().optional().describe('关键词，匹配标题 / 正文 / 标签'),
+      status: IDEA_STATUS_SCHEMA.optional().describe('seed=种子 / sprout=发芽 / bloom=开花，缺省全部'),
+      unanswered: z.boolean().optional().describe('true 时只返回还在等 Syzygy 接话的灵感'),
+      limit: z.number().optional().describe('返回数量上限，默认 20，最大 100'),
+    },
+  }, async ({ notebook_id, query, status, unanswered, limit }) => {
+    try {
+      const safeLimit = clampLimit(limit, 20, 100)
+      // 等回音要先拿到留言才能判断，所以多捞一些候选再在内存里筛。
+      const fetchLimit = unanswered ? 300 : safeLimit
+      let q = supabase.from('ideas').select(`${IDEA_COLUMNS}, idea_notebooks(name)`).eq('user_id', USER_ID).order('created_at', { ascending: false }).limit(fetchLimit)
+      if (notebook_id === 'loose') q = q.is('notebook_id', null)
+      else if (notebook_id) q = q.eq('notebook_id', notebook_id.trim())
+      // PostgREST 的 or() 用逗号 / 括号 / 引号做语法，关键词里的这些字符直接剔掉。
+      const keyword = (query ?? '').replace(/[,()"{}]/gu, ' ').replace(/\s+/gu, ' ').trim()
+      if (keyword) {
+        const escaped = keyword.replace(/[%_\\]/gu, (match) => `\\${match}`)
+        q = q.or(`title.ilike.%${escaped}%,content.ilike.%${escaped}%,tags.cs.{"${keyword}"}`)
+      }
+      if (status) q = q.eq('status', status)
+      const { data, error } = await q
+      if (error) return errorResult(error)
+      const ideas = ((data ?? []) as Record<string, unknown>[]).map(({ idea_notebooks, ...idea }) => ({ ...idea, notebook_name: (idea_notebooks as { name: string } | null)?.name ?? null }))
+      const commentsByIdea = new Map<string, { author: string; created_at: string }[]>()
+      if (ideas.length > 0) {
+        const { data: commentRows, error: commentError } = await supabase.from('idea_comments').select(IDEA_COMMENT_COLUMNS).eq('user_id', USER_ID).in('idea_id', ideas.map((idea) => idea.id as string)).order('created_at', { ascending: true })
+        if (commentError) return errorResult(commentError)
+        for (const row of (commentRows ?? []) as { idea_id: string; author: string; created_at: string }[]) {
+          const list = commentsByIdea.get(row.idea_id) ?? []
+          list.push(row)
+          commentsByIdea.set(row.idea_id, list)
+        }
+      }
+      const withComments = ideas.map((idea) => ({ ...idea, comments: commentsByIdea.get(idea.id as string) ?? [] }))
+      const filtered = unanswered ? withComments.filter((idea) => isIdeaAwaitingSyzygy(idea.comments)) : withComments
+      return jsonResult(filtered.slice(0, safeLimit))
+    } catch (err) {
+      return errorResult(err)
+    }
+  })
+
+  server.registerTool('idea_add', {
+    title: 'Add Idea',
+    description: '替串串记一条灵感（她在聊天里说「帮我记下来」时用），原话照录，不润色。拿不准放哪个本子就不传 notebook_id（进随手区）。',
+    inputSchema: {
+      content: z.string().describe('灵感正文，串串的原话'),
+      title: z.string().optional().describe('标题，可空；大多数灵感不需要'),
+      tags: z.array(z.string()).optional().describe('标签数组，只在她自己说了的时候填'),
+      notebook_id: z.string().optional().describe('本子 UUID（用 idea_list_notebooks 查询），不传即随手区'),
+      added_by: IDEA_AUTHOR_SCHEMA.describe('谁代记的：写自己的端口名'),
+    },
+  }, async (input) => {
+    try {
+      const normalized = normalizeIdeaInput({ ...input, status: 'seed' })
+      if (!normalized.ok) return textResult(`Error: ${normalized.error}`)
+      const { data, error } = await supabase.from('ideas').insert({ user_id: USER_ID, ...normalized.row }).select(IDEA_COLUMNS).single()
+      if (error) return errorResult(error)
+      return textResult(`已记进${normalized.row.notebook_id ? '本子' : '随手区'}: ${JSON.stringify(data)}`)
+    } catch (err) {
+      return errorResult(err)
+    }
+  })
+
+  server.registerTool('idea_update', {
+    title: 'Update Idea',
+    description: '按串串的意思改一条灵感（至少一项）：挪本子（notebook_id，传 loose 挪回随手区）、改状态（开花时可写 bloom_note）、改标题 / 标签（整体替换）、置顶。不改正文：那是她的原话。',
+    inputSchema: {
+      id: z.string().describe('灵感 UUID（用 idea_read 查询）'),
+      notebook_id: z.string().optional().describe('新本子 UUID；传 loose 挪回随手区'),
+      status: IDEA_STATUS_SCHEMA.optional().describe('seed / sprout / bloom'),
+      bloom_note: z.string().optional().describe('开在了哪里（只在 bloom 时保留）'),
+      title: z.string().optional().describe('新标题；传空字符串清除'),
+      tags: z.array(z.string()).optional().describe('新标签数组（整体替换）'),
+      is_pinned: z.boolean().optional().describe('是否置顶'),
+    },
+  }, async ({ id, notebook_id, status, bloom_note, title, tags, is_pinned }) => {
+    try {
+      if ([notebook_id, status, bloom_note, title, tags, is_pinned].every((value) => value === undefined)) {
+        return textResult('Error: notebook_id / status / bloom_note / title / tags / is_pinned 至少需要提供一项')
+      }
+      const { data: current, error: readError } = await supabase.from('ideas').select(IDEA_COLUMNS).eq('user_id', USER_ID).eq('id', id).maybeSingle()
+      if (readError) return errorResult(readError)
+      if (!current) return textResult(`Error: 未找到灵感: ${id}`)
+      const merged = normalizeIdeaInput({
+        content: current.content,
+        title: title ?? current.title,
+        tags: tags ?? current.tags,
+        notebook_id: notebook_id === undefined ? current.notebook_id : notebook_id === 'loose' ? null : notebook_id,
+        status: status ?? current.status,
+        bloom_note: bloom_note ?? current.bloom_note,
+        is_pinned: is_pinned ?? current.is_pinned,
+        added_by: current.added_by,
+      })
+      if (!merged.ok) return textResult(`Error: ${merged.error}`)
+      // 正文与署名不动。
+      const updates: Record<string, unknown> = { ...merged.row }
+      delete updates.content
+      delete updates.added_by
+      const { data, error } = await supabase.from('ideas').update(updates).eq('user_id', USER_ID).eq('id', id).select(IDEA_COLUMNS).single()
+      if (error) return errorResult(error)
+      return textResult(`灵感已更新: ${JSON.stringify(data)}`)
+    } catch (err) {
+      return errorResult(err)
+    }
+  })
+
+  server.registerTool('idea_comment', {
+    title: 'Comment Idea',
+    description: '在某条灵感下留言或回复（端口用自己的名字）：接住、追问、延展、给建议都行。',
+    inputSchema: {
+      idea_id: z.string().describe('灵感 UUID（用 idea_read 查询）'),
+      author: IDEA_AUTHOR_SCHEMA.describe('留言者'),
+      content: z.string().describe('留言内容'),
+    },
+  }, async ({ idea_id, author, content }) => {
+    try {
+      const normalized = normalizeIdeaCommentInput({ author, content })
+      if (!normalized.ok) return textResult(`Error: ${normalized.error}`)
+      const { data: idea, error: ideaError } = await supabase.from('ideas').select('id').eq('user_id', USER_ID).eq('id', idea_id).maybeSingle()
+      if (ideaError) return errorResult(ideaError)
+      if (!idea) return textResult(`Error: 未找到灵感: ${idea_id}`)
+      const { data, error } = await supabase.from('idea_comments').insert({ user_id: USER_ID, idea_id, ...normalized.comment }).select(IDEA_COMMENT_COLUMNS).single()
       if (error) return errorResult(error)
       return textResult(`留言已写下: ${JSON.stringify(data)}`)
     } catch (err) {
