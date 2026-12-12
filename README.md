@@ -10,7 +10,7 @@
 
 [![Version](https://img.shields.io/badge/Version-v5.3.0-pink?style=flat-square)](#)
 [![License](https://img.shields.io/badge/License-MIT-a3e635?style=flat-square)](./LICENSE)
-[![MCP Tools](https://img.shields.io/badge/MCP_Tools-110-2dd4bf?style=flat-square)](#-mcp-工具箱全部-110-个)
+[![MCP Tools](https://img.shields.io/badge/MCP_Tools-101-2dd4bf?style=flat-square)](#-mcp-工具箱全部-101-个)
 [![Edge Functions](https://img.shields.io/badge/Edge_Functions-19-8b5cf6?style=flat-square)](#-后端-edge-functions)
 [![PRs](https://img.shields.io/badge/PRs-1000+-ff69b4?style=flat-square)](#)
 [![PWA](https://img.shields.io/badge/PWA-可装进手机-f59e0b?style=flat-square)](#)
@@ -108,7 +108,7 @@
 
 | MCP 服务器 | 职责 | 工具数 |
 |:---|:---|:---:|
-| `hamster-mcp` | 时间轴 · 待办 · 备忘录 · 事件集 · 设备同步 · 健康步数 · 游记 · 个人仪表盘 | 38 |
+| `hamster-mcp` | 时间轴 · 备忘录 · 设备同步 · 健康步数 · 游记 · 个人仪表盘 | 29 |
 | `hamster-knowledge-mcp` | 知识库 · 记忆档案 · 囤粮处 · 灵感札记 | 17 |
 | `hamster-reading-mcp` | 阅读记录 · 书摘 · 章节 · 旁批共鸣 · 书籍问答 · 导读/总结 | 18 |
 | `hamster-lounge-mcp` | 仓鼠客厅 · 议事厅 · Syzygy 日记本 · 信箱 | 20 |
@@ -201,7 +201,7 @@ V4.1 起，两个 CLI 还各自收敛到一个持久的「正史会话」（dual
 
 ---
 
-### 🧰 MCP 工具箱（全部 110 个）
+### 🧰 MCP 工具箱（全部 101 个）
 
 > 每个 MCP 服务器都是一个独立的 Supabase Edge Function，走 JSON-RPC / MCP Streamable HTTP。
 > 鉴权优先使用 `x-hamster-mcp-key` 请求头（timing-safe 比对）或 Supabase Auth Header；`?key=` 仅为旧客户端迁移期兼容，避免新凭证进入 URL / Access Log。
@@ -230,7 +230,7 @@ npm test
 3. 能不能进已有的工厂 config，而不是再手写一个 `registerTool`？优先复用已有模式；本规则不要求为此重构现有工具。
 
 <details open>
-<summary><b>🐹 hamster-mcp</b> — 时间轴 · 待办 · 备忘录 · 事件集 · 健康步数 · 游记 · 个人仪表盘（38）</summary>
+<summary><b>🐹 hamster-mcp</b> — 时间轴 · 备忘录 · 健康步数 · 游记 · 个人仪表盘（29）</summary>
 
 | 工具 | 作用 |
 |:---|:---|
@@ -250,20 +250,11 @@ npm test
 | `dashboard_progress_add` | 追加带日期的进展 |
 | `dashboard_art_list` | 按页读图库元数据 |
 | `dashboard_art_add` | 提交自包含静态 SVG 或 ASCII 插画 |
-| `read_todos` | 读取待办列表（可筛 pending / in_progress / completed / all） |
-| `add_todo` | 新增待办（分类名自动解析 / 创建，支持近期 / 长期与目标日期） |
-| `complete_todo` | 把待办标记为已完成并记录完成时间 |
 | `list_memos` | 读取中期活事实备忘录，可按标签筛选 |
 | `list_memo_tags` | 读取备忘录标签及条目计数 |
 | `add_memo` | 新增备忘录并关联标签 |
 | `update_memo` | 更新备忘录正文、置顶和标签 |
 | `delete_memo` | 物理删除备忘录（需 confirm=true 二次确认） |
-| `list_event_threads` | 读取事件集大类列表（标题 + 一行当前状态），默认只列进行中，开机必读 |
-| `read_event_thread` | 按大类读条目年表（日期正序，可限时间范围），附大类信息 |
-| `add_event_thread` | 新开一条事件线（标题 / 当前状态 / 分组 / 开始日） |
-| `update_event_thread` | 改标题 / 当前状态行 / 分组，或结项 / 重开 |
-| `add_event_entry` | 向事件线追加一条日期 + 事件，可顺手刷新当前状态行 |
-| `update_event_entry` | 修改条目正文 / 日期（仅改错字用） |
 | `list_trips` | 读取游记里的旅行列表（默认计划中 + 进行中），附攻略点数、打卡数与最近打卡时间 |
 | `read_trip` | 读一次旅行：攻略点（到过 / 跳过 / 还没到）+ 打卡（按计划 / 改道 / 新发现、匹配的计划点与距离、留言）+ 复盘 |
 | `add_trip` | 新建一次旅行（标题 / 目的地 / 起止日期 / 状态） |
@@ -495,7 +486,7 @@ Hamster-Nest/
 ├── supabase/
 │   ├── functions/                   # Deno Edge Functions
 │   │   ├── _shared/                 #   公共库（auth 统一鉴权 / quota 额度 / time / mcp_common）
-│   │   ├── hamster-mcp/             #   时间轴 · 待办 · Feed · 备忘录 · 事件集 · 游记
+│   │   ├── hamster-mcp/             #   时间轴 · 仪表盘 · Feed · 备忘录 · 游记
 │   │   ├── hamster-knowledge-mcp/   #   知识库 · 档案 · 囤粮处 · 灵感札记
 │   │   ├── hamster-reading-mcp/     #   阅读 · 书摘 · 旁批
 │   │   ├── hamster-lounge-mcp/      #   客厅 · 议事厅 · 日记本

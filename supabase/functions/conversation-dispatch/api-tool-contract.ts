@@ -8,9 +8,6 @@ export const API_TOOL_CATALOG = [
   ['memo', 'list_memo_tags', '读取 Memo 标签', 'read'],
   ['memo', 'add_memo', '新增 Memo', 'write'],
   ['memo', 'update_memo', '修改 Memo 与标签', 'write'],
-  ['todo', 'read_todos', '读取待办', 'read'],
-  ['todo', 'add_todo', '新增待办', 'write'],
-  ['todo', 'complete_todo', '完成待办', 'write'],
   ['reading', 'reading_status', '当前阅读与最近摘抄', 'read'],
   ['reading', 'reading_history', '查找书目', 'read'],
   ['reading', 'reading_stats', '阅读统计', 'read'],
@@ -43,6 +40,13 @@ export function apiToolCatalogForVersion(version: unknown) {
   )
 }
 
+// Persisted permissions can outlive tools. Never transfer an old grant to a new tool.
+const retiredTools = new Set(['todo__read_todos', 'todo__add_todo', 'todo__complete_todo'])
+
+export function storedToolSelection(value: unknown): string[] {
+  return normalizeToolSelection(Array.isArray(value) ? value.filter((id) => !retiredTools.has(id)) : value)
+}
+
 export function mergeApiToolSelection(value: unknown, current: string[], version: unknown) {
   const selected = normalizeToolSelection(value)
   const visible = apiToolCatalogForVersion(version)
@@ -52,7 +56,7 @@ export function mergeApiToolSelection(value: unknown, current: string[], version
   // An older App must not silently revoke permissions it cannot display.
   return normalizeToolSelection([
     ...selected,
-    ...current.filter((id) => !visible.some((tool) => tool.id === id)),
+    ...storedToolSelection(current).filter((id) => !visible.some((tool) => tool.id === id)),
   ])
 }
 

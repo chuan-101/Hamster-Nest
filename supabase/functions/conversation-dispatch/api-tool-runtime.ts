@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
   API_TOOL_CATALOG,
-  normalizeToolSelection,
+  storedToolSelection,
   stableJson,
   toolResult,
 } from './api-tool-contract.ts'
@@ -50,7 +50,7 @@ export async function selectedTools(client: ApiClient, userId: string, sessionId
   const { data, error } = await client.from('api_conversation_tools').select('enabled_tools')
     .eq('user_id', userId).eq('session_id', sessionId).maybeSingle()
   if (error) throw error
-  return normalizeToolSelection(data?.enabled_tools ?? [])
+  return storedToolSelection(data?.enabled_tools ?? [])
 }
 
 export async function discoverTools(
@@ -137,7 +137,6 @@ export async function executeApiTool(options: {
       args.recorder = 'syzygy'
     }
     if (entry.name === 'add_memo') args.source = 'api'
-    if (entry.name === 'add_todo') args.created_by = 'syzygy'
     if (entry.name === 'add_excerpt_resonance') {
       args.speaker = speaker
       delete args.book_id
