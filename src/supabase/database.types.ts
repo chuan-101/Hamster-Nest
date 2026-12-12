@@ -1418,6 +1418,96 @@ export type Database = {
         }
         Relationships: []
       }
+      dashboard_art_slots: {
+        Row: {
+          artwork_id: string | null
+          created_at: string
+          id: string
+          slot: string
+          updated_at: string
+          user_id: string
+          version: number
+        }
+        ComputedFields: never
+        Insert: {
+          artwork_id?: string | null
+          created_at?: string
+          id?: string
+          slot: string
+          updated_at?: string
+          user_id: string
+          version?: number
+        }
+        Update: {
+          artwork_id?: string | null
+          created_at?: string
+          id?: string
+          slot?: string
+          updated_at?: string
+          user_id?: string
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "dashboard_art_slots_user_id_artwork_id_fkey"
+            columns: ["user_id", "artwork_id"]
+            isOneToOne: false
+            referencedRelation: "dashboard_artworks"
+            referencedColumns: ["user_id", "id"]
+          },
+        ]
+      }
+      dashboard_artworks: {
+        Row: {
+          caption: string
+          created_at: string
+          drawn_on: string
+          id: string
+          kind: string
+          section_id: string | null
+          source: string
+          svg: string
+          title: string
+          title_en: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          caption?: string
+          created_at?: string
+          drawn_on?: string
+          id?: string
+          kind: string
+          section_id?: string | null
+          source: string
+          svg: string
+          title: string
+          title_en: string
+          user_id: string
+        }
+        Update: {
+          caption?: string
+          created_at?: string
+          drawn_on?: string
+          id?: string
+          kind?: string
+          section_id?: string | null
+          source?: string
+          svg?: string
+          title?: string
+          title_en?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "dashboard_artworks_user_id_section_id_fkey"
+            columns: ["user_id", "section_id"]
+            isOneToOne: false
+            referencedRelation: "dashboard_sections"
+            referencedColumns: ["user_id", "id"]
+          },
+        ]
+      }
       dashboard_items: {
         Row: {
           city: string | null
@@ -5550,6 +5640,19 @@ export type Database = {
         Returns: Json
       }
       daitch_mokotoff: { Args: { "": string }; Returns: string[] }
+      dashboard_delete_item: {
+        Args: { p_confirmation?: Json; p_item_id: string }
+        Returns: Json
+      }
+      dashboard_reorder: {
+        Args: {
+          p_order: Json
+          p_parent_id?: string
+          p_plan_year?: number
+          p_section_id?: string
+        }
+        Returns: number
+      }
       diary_check_lock: {
         Args: { p_author: string; p_password: string }
         Returns: boolean

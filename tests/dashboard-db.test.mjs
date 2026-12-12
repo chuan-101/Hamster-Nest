@@ -24,6 +24,7 @@ test('T64 dashboard contract', async (t) => {
     grant usage on schema public to authenticated, service_role, anon;
   `)
   await db.exec(migration)
+  await db.exec(await readFile(new URL('../supabase/migrations/20261212100506_dashboard_gallery_actions.sql', import.meta.url),'utf8'))
   await login(owner)
   const section = user => one("insert into dashboard_sections(user_id,name) values ($1,'A') returning id, version", user)
   const { id: a } = await section(owner)
@@ -95,8 +96,64 @@ test('T64 dashboard contract', async (t) => {
     assert.equal((await rows('select * from dashboard_progress_logs')).length,4)
     await rows('update dashboard_sections set archived=true where id=$1',a)
     assert.equal((await rows('select * from dashboard_items')).length,3)
-    await rows('delete from dashboard_items where id=$1',root.id)
+    const remove = async (preview = null) => (await one(
+      'select dashboard_delete_item($1,$2) as impact', root.id, preview
+    )).impact
+    await assert.rejects(rows('delete from dashboard_items where id=$1',root.id),{code:'42501'})
+    const impact = await remove()
+    assert.equal(impact.children,1)
+    assert.equal(impact.logs,4)
+    await login(other)
+    await assert.rejects(remove(impact),{code:'P0002'})
+    await login(owner)
+    await rows("update dashboard_items set notes='edited' where id=$1",child.id)
+    await assert.rejects(remove(impact),{code:'40001'})
+    const revised = await remove()
+    await log(child.id)
+    await assert.rejects(remove(revised),{code:'40001'})
+    assert.equal((await remove(await remove())).deleted,true)
     assert.deepEqual(await rows('select plan_year from dashboard_items'),[{ plan_year:2028 }])
     assert.deepEqual(await rows('select * from dashboard_progress_logs'),[])
+  })
+
+  await t.test('whole-group order, stale/duplicate/partial requests and cross-owner isolation', async () => {
+    const c = (await section(owner)).id
+    const sections = [{id:c,version:1},{id:b,version:1}]
+    const reorder = async (group, board = null, year = null, parent = null) =>
+      (await one('select dashboard_reorder($1,$2,$3,$4) as n',JSON.stringify(group),board,year,parent)).n
+    assert.equal(await reorder(sections),2)
+    await assert.rejects(reorder(sections),{code:'40001'})
+    const group = [await item(null,2027,c),await item(null,2027,c)].map(({id,version})=>({id,version}))
+    const sub = await item(group[0].id,2027,c)
+    await assert.rejects(reorder(group.slice(0,1),c,2027),{code:'40001'})
+    await assert.rejects(reorder([...group,group[0]],c,2027),{code:'40001'})
+    assert.equal(await reorder(group.reverse(),c,2027),2)
+    assert.equal(await reorder([{id:sub.id,version:1}],c,2027,sub.parent_id),1)
+    assert.deepEqual(await rows('select id,version from dashboard_items where section_id=$1 and parent_id is null order by sort_order',c),
+      group.map(({id})=>({id,version:2})))
+    await login(other)
+    await assert.rejects(reorder(group,c,2027),{code:'40001'})
+    await login(owner)
+  })
+
+  await t.test('only MCP inserts art, only owner can assign their art and stale versions fail', async () => {
+    const add = (user,svg='<svg/>') => one("insert into dashboard_artworks(user_id,section_id,title,title_en,kind,source,svg) values ($1,$2,'灯','Light','svg','cli',$3) returning id",user,b,svg)
+    await assert.rejects(add(owner),{code:'42501'})
+    await db.exec('reset role; set role service_role')
+    await assert.rejects(add(other),{code:'23503'})
+    await assert.rejects(add(owner,'x'.repeat(65537)),{code:'23514'})
+    const art = await add(owner)
+    const assign = (user,slot) => one('insert into dashboard_art_slots(user_id,slot,artwork_id) values ($1,$2,$3) returning version',user,slot,art.id)
+    await login(other)
+    assert.deepEqual(await rows('select id from dashboard_artworks'),[])
+    await assert.rejects(assign(other,'month'),{code:'23503'})
+    await login(owner)
+    await assert.rejects(assign(owner,'bad'),{code:'23514'})
+    assert.equal((await assign(owner,'month')).version,1)
+    await assert.rejects(assign(owner,'month'),{code:'23505'})
+    const reset = () => rows('update dashboard_art_slots set artwork_id=null where version=1 returning version')
+    assert.deepEqual(await reset(),[{version:2}])
+    assert.deepEqual(await reset(),[])
+    await assert.rejects(rows("update dashboard_sections set icon='🐹'"),{code:'23514'})
   })
 })

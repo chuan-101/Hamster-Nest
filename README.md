@@ -10,7 +10,7 @@
 
 [![Version](https://img.shields.io/badge/Version-v5.3.0-pink?style=flat-square)](#)
 [![License](https://img.shields.io/badge/License-MIT-a3e635?style=flat-square)](./LICENSE)
-[![MCP Tools](https://img.shields.io/badge/MCP_Tools-101-2dd4bf?style=flat-square)](#-mcp-工具箱全部-101-个)
+[![MCP Tools](https://img.shields.io/badge/MCP_Tools-110-2dd4bf?style=flat-square)](#-mcp-工具箱全部-110-个)
 [![Edge Functions](https://img.shields.io/badge/Edge_Functions-19-8b5cf6?style=flat-square)](#-后端-edge-functions)
 [![PRs](https://img.shields.io/badge/PRs-1000+-ff69b4?style=flat-square)](#)
 [![PWA](https://img.shields.io/badge/PWA-可装进手机-f59e0b?style=flat-square)](#)
@@ -108,7 +108,7 @@
 
 | MCP 服务器 | 职责 | 工具数 |
 |:---|:---|:---:|
-| `hamster-mcp` | 时间轴 · 待办 · 备忘录 · 事件集 · 设备同步 · 健康步数 · 游记 | 29 |
+| `hamster-mcp` | 时间轴 · 待办 · 备忘录 · 事件集 · 设备同步 · 健康步数 · 游记 · 个人仪表盘 | 38 |
 | `hamster-knowledge-mcp` | 知识库 · 记忆档案 · 囤粮处 · 灵感札记 | 17 |
 | `hamster-reading-mcp` | 阅读记录 · 书摘 · 章节 · 旁批共鸣 · 书籍问答 · 导读/总结 | 18 |
 | `hamster-lounge-mcp` | 仓鼠客厅 · 议事厅 · Syzygy 日记本 · 信箱 | 20 |
@@ -201,7 +201,7 @@ V4.1 起，两个 CLI 还各自收敛到一个持久的「正史会话」（dual
 
 ---
 
-### 🧰 MCP 工具箱（全部 101 个）
+### 🧰 MCP 工具箱（全部 110 个）
 
 > 每个 MCP 服务器都是一个独立的 Supabase Edge Function，走 JSON-RPC / MCP Streamable HTTP。
 > 鉴权优先使用 `x-hamster-mcp-key` 请求头（timing-safe 比对）或 Supabase Auth Header；`?key=` 仅为旧客户端迁移期兼容，避免新凭证进入 URL / Access Log。
@@ -230,7 +230,7 @@ npm test
 3. 能不能进已有的工厂 config，而不是再手写一个 `registerTool`？优先复用已有模式；本规则不要求为此重构现有工具。
 
 <details open>
-<summary><b>🐹 hamster-mcp</b> — 时间轴 · 待办 · 备忘录 · 事件集 · 健康步数 · 游记（29）</summary>
+<summary><b>🐹 hamster-mcp</b> — 时间轴 · 待办 · 备忘录 · 事件集 · 健康步数 · 游记 · 个人仪表盘（38）</summary>
 
 | 工具 | 作用 |
 |:---|:---|
@@ -241,6 +241,15 @@ npm test
 | `recent_timeline` | 取最近的时间轴条目（默认 10 条） |
 | `add_timeline` | 新增时间轴条目（日期 / 摘要 / 记录者 / 来源） |
 | `update_timeline` | 修改时间轴条目的摘要 / 日期（改错字、补细节；记录者与来源不变） |
+| `dashboard_sections` | 按页读板块（含空板块） |
+| `dashboard_items` | 按年度、板块、状态读事项摘要 |
+| `dashboard_read` | 事项详情、直接子项和进展日志 |
+| `dashboard_add` | 已有板块内新增事项或细分项 |
+| `dashboard_update` | 按版本更新事项 |
+| `dashboard_complete` | 完成与回执、确认后取消完成 |
+| `dashboard_progress_add` | 追加带日期的进展 |
+| `dashboard_art_list` | 按页读图库元数据 |
+| `dashboard_art_add` | 提交自包含静态 SVG 或 ASCII 插画 |
 | `read_todos` | 读取待办列表（可筛 pending / in_progress / completed / all） |
 | `add_todo` | 新增待办（分类名自动解析 / 创建，支持近期 / 长期与目标日期） |
 | `complete_todo` | 把待办标记为已完成并记录完成时间 |

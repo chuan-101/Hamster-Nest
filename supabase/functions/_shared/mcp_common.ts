@@ -26,7 +26,7 @@ const buildCorsHeaders = (origin: string): Record<string, string> => ({
   Vary: 'Origin',
 })
 
-const isAuthorizedRequest = async (req: Request): Promise<boolean> => {
+const isAuthorizedRequest = async (req: Request, ownerOnly: boolean): Promise<boolean> => {
   const expectedKey = Deno.env.get('HAMSTER_MCP_KEY') ?? ''
   if (isMcpKeyAuthorized(req, expectedKey)) return true
 
@@ -38,7 +38,7 @@ const isAuthorizedRequest = async (req: Request): Promise<boolean> => {
     const authResponse = await fetch(`${Deno.env.get('SUPABASE_URL')}/auth/v1/user`, {
       headers: { apikey, Authorization: authHeader },
     })
-    return authResponse.ok
+    return authResponse.ok && (!ownerOnly || (await authResponse.json()).id === USER_ID)
   } catch {
     return false
   }
@@ -93,7 +93,7 @@ export function serveMcp(
         headers: { 'Content-Type': 'application/json' },
       })
     }
-    if (!(await isAuthorizedRequest(c.req.raw))) {
+    if (!(await isAuthorizedRequest(c.req.raw, functionName === 'hamster-mcp'))) {
       return new Response(JSON.stringify({ error: 'unauthorized' }), {
         status: 401,
         headers: { ...(corsHeaders ?? {}), 'Content-Type': 'application/json' },
