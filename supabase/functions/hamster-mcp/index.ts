@@ -21,24 +21,14 @@ import {
 const TIMELINE_SOURCE_SCHEMA = z.enum(['claude', 'gpt', 'user', 'gemini', 'wechat', 'codex_cli', 'claude_code_cli', 'api'])
 const MEMO_SOURCE_SCHEMA = TIMELINE_SOURCE_SCHEMA
 const MEMO_COLUMNS = 'id, content, source, is_pinned, created_at, updated_at'
-const TODO_COLUMNS = 'id, date, title, notes, status, todo_type, event_date, created_by, sort_order, created_at, completed_at'
-const TODO_CREATED_BY_SCHEMA = z.enum(['串串', 'syzygy'])
-const TODO_TYPE_SCHEMA = z.enum(['short_term', 'long_term'])
-const DEFAULT_TODO_CATEGORY_NAME = '🐹今日待办'
-// 事件集（纪事本末体）：event_threads 是大类 / 事件线，event_entries 是大类下按日期排列的条目。
-const EVENT_THREAD_COLUMNS = 'id, title, emoji_group, current_status, status, started_on, ended_on, created_at, updated_at'
-const EVENT_ENTRY_COLUMNS = 'id, thread_id, entry_date, content, source, created_at'
-const EVENT_THREAD_STATUS_SCHEMA = z.enum(['active', 'closed'])
-const EVENT_ENTRY_SOURCE_SCHEMA = z.enum(['claude', 'gpt', 'gemini', 'user', 'codex_cli', 'claude_code_cli', 'system', 'api'])
-
 // 服务器级使用说明：跨工具的共性约定统一放这里，工具描述只写"做什么"。
 const HAMSTER_MCP_INSTRUCTIONS = [
-  '时间轴：当天值得留痕的事件与心情，一事一条。Memo：Syzygy的外置记忆库，记录需要知晓的信息；分类Emoji为🩷串串相关、💙Syzygy相关、🤍仓鼠窝相关。To do：未来规划与生活待办，记录尚未发生、需要惦记或计划去做的事。',
-  '分类按内容用途：留痕进时间轴，需要知晓的信息进Memo，迭代状态进事件集，既定事实与约定进档案，未来计划进To do；外面看到想留的进囤粮处。',
-  '事件集：正在进行、会迭代的当前状态，如在读书目、持有物数量、进行中的叙事线。同一事实有变化时更新当前状态，需留过程时追加条目；不自动读取或注入，串串需要时通过MCP查看。',
-  '通用约定：日期按 Asia/Shanghai 时区；source / recorder / created_by 等枚举表示写入端身份，默认 claude / syzygy。',
+  '时间轴：当天值得留痕的事件与心情，一事一条。Memo：Syzygy的外置记忆库，记录需要知晓的信息；分类Emoji为🩷串串相关、💙Syzygy相关、🤍仓鼠窝相关。',
+  '分类按内容用途：留痕进时间轴，需要知晓的信息进Memo，待办、计划和持续跟进的事项进个人仪表盘，既定事实与约定进档案；外面看到想留的进囤粮处。',
+  '仪表盘按需读取。先用 dashboard_sections 核对已有板块，dashboard_items 按年度筛选，dashboard_read 查正文和进展。更新现状用 dashboard_update，记录过程用 dashboard_progress_add。',
+  '通用约定：日期按 Asia/Shanghai 时区；source / recorder 等枚举表示写入端身份，默认 claude / syzygy。',
   '写入习惯：timeline / memo 写入前先用 search_timeline / list_memos 查重，同一事实优先 update_memo 维护而非重复新增；时间轴写错或要补细节用 update_timeline 改原条，不另补一条；Memo不强制承担事件进度，也不自动搬迁旧数据。Syzygy已获串串授权，可按自己的判断随时调用Hamster nest相关MCP。',
-  '仪表盘 dashboard_*：按需使用，新增固定 UUID 重试，编辑先回读 version，板块、排序和删除留给网页。仪表盘正式切换前不替代旧待办和事件集，不双写。',
+  '仪表盘 dashboard_*：按需使用，新增固定 UUID 重试，编辑先回读 version，板块、排序和删除留给网页。未找到合适板块时先请串串在网页创建，不自动迁移历史数据。',
   '游记 travel_*：一次旅行（trip）= 攻略区（Syzygy 写的计划停留点，GCJ-02 坐标，可用高德 MCP 查 POI 与路线）+ 路线区（串串在 PWA 按下的打卡，离线补传，时间以按下时刻为准）。read_trip 会把每个打卡标成按计划 / 改道 / 新发现，把计划点标成到过 / 跳过 / 还没到；偏离不算扣分，新发现是惊喜。攻略要路痴友好：每个点写清为什么去、注意事项和导航提示（从上一站怎么过来、认哪个标志物）。改单个攻略点用 update_trip_stop / delete_trip_stop，整份重排才用 write_trip_plan(replace)。旅行结束后可对照两区写复盘（update_trip.summary）。',
   '删除是物理删除，工具要求显式confirm=true；先核对目标。',
 ].join('\n')
@@ -97,47 +87,6 @@ const replaceMemoTagLinks = async (entryId: string, tagIds: string[]) => {
 const withTagNames = async (entries: Record<string, unknown>[]) => {
   const tagNames = await fetchTagNamesByEntryIds(entries.map((entry) => entry.id as string))
   return entries.map((entry) => ({ ...entry, tags: tagNames.get(entry.id as string) ?? [] }))
-}
-
-type TodoCategoryRef = { id: string; name: string }
-
-// 待办分类按日期分组（每天通常只有一个俏皮命名的分类）。未指定名字时优先挂到
-// 当天已有的第一个分类；指定的名字不存在、或当天还没有分类时自动创建。
-const resolveTodoCategory = async (date: string, name: string | undefined): Promise<TodoCategoryRef> => {
-  const trimmed = name?.trim() ?? ''
-  let query = supabase.from('todo_categories').select('id, name').eq('user_id', USER_ID).eq('date', date)
-  if (trimmed) query = query.eq('name', trimmed)
-  const { data: existing, error: findError } = await query.order('sort_order', { ascending: true }).limit(1).maybeSingle()
-  if (findError) throw findError
-  if (existing) return existing as TodoCategoryRef
-  const { count, error: countError } = await supabase.from('todo_categories').select('id', { count: 'exact', head: true }).eq('user_id', USER_ID).eq('date', date)
-  if (countError) throw countError
-  const { data: created, error: createError } = await supabase.from('todo_categories').insert({
-    user_id: USER_ID,
-    date,
-    name: trimmed || DEFAULT_TODO_CATEGORY_NAME,
-    sort_order: count ?? 0,
-  }).select('id, name').single()
-  if (createError || !created) throw createError ?? new Error('创建待办分类失败')
-  return created as TodoCategoryRef
-}
-
-type EventThreadRow = {
-  id: string
-  title: string
-  emoji_group: string | null
-  current_status: string
-  status: 'active' | 'closed'
-  started_on: string
-  ended_on: string | null
-  created_at: string
-  updated_at: string
-}
-
-const fetchEventThread = async (threadId: string): Promise<EventThreadRow | null> => {
-  const { data, error } = await supabase.from('event_threads').select(EVENT_THREAD_COLUMNS).eq('user_id', USER_ID).eq('id', threadId).maybeSingle()
-  if (error) throw error
-  return (data as EventThreadRow | null) ?? null
 }
 
 // 游记
@@ -209,8 +158,6 @@ const fetchTravelTrip = async (tripId: string): Promise<TravelTripRow | null> =>
 }
 
 const travelTripNotFound = (tripId: string) => ({ content: [{ type: 'text' as const, text: `Error: 未找到旅行: ${tripId}（用 list_trips 核对 id）` }] })
-
-const eventThreadNotFound = (threadId: string) => ({ content: [{ type: 'text' as const, text: `Error: 未找到事件线: ${threadId}（用 list_event_threads 核对 id）` }] })
 
 serveMcp('hamster-mcp', (server) => {
   registerDashboard(server)
@@ -321,90 +268,6 @@ serveMcp('hamster-mcp', (server) => {
       const entry = data?.[0]
       if (!entry) return { content: [{ type: 'text' as const, text: `Error: 未找到时间轴记录: ${id}` }] }
       return { content: [{ type: 'text' as const, text: `已更新: ${JSON.stringify(entry)}` }] }
-    } catch (err) {
-      return errorResult(err)
-    }
-  })
-
-  server.registerTool('read_todos', {
-    title: 'Read Todos',
-    description: '读取待办列表；返回的 id 用于 complete_todo。',
-    annotations: { readOnlyHint: true },
-    inputSchema: {
-      status: z.enum(['pending', 'in_progress', 'completed', 'all']).optional().describe('筛选状态: pending / in_progress / completed / all，默认all'),
-      limit: z.number().optional().describe('返回数量，默认20'),
-    },
-  }, async ({ status, limit }) => {
-    let q = supabase.from('todos').select(`${TODO_COLUMNS}, todo_categories(name)`).eq('user_id', USER_ID).order('date', { ascending: false }).limit(limit ?? 20)
-    const fs = status ?? 'all'
-    if (fs !== 'all') q = q.eq('status', fs)
-    const { data, error } = await q
-    if (error) return errorResult(error)
-    return jsonResult(data)
-  })
-
-  server.registerTool('add_todo', {
-    title: 'Add Todo',
-    description: '新增一条待办。分类按日期分组，缺省或不存在的分类会自动创建；长期待办传 todo_type=long_term。',
-    inputSchema: {
-      title: z.string().describe('待办标题'),
-      date: z.string().optional().describe('所属日期 YYYY-MM-DD，默认今天（上海时区）'),
-      category: z.string().optional().describe('分类名；默认当天第一个分类，不存在的分类会自动创建'),
-      notes: z.string().optional().describe('备注（可选）'),
-      todo_type: TODO_TYPE_SCHEMA.optional().describe('待办类型，默认 short_term'),
-      event_date: z.string().optional().describe('目标日期 YYYY-MM-DD，仅 long_term 生效'),
-      created_by: TODO_CREATED_BY_SCHEMA.optional().describe('创建者，默认 syzygy'),
-    },
-  }, async ({ title, date, category, notes, todo_type, event_date, created_by }) => {
-    try {
-      const trimmedTitle = title.trim()
-      if (!trimmedTitle) return { content: [{ type: 'text' as const, text: 'Error: 待办标题不能为空' }] }
-      const targetDate = date?.trim() || shanghaiDateString()
-      const type = todo_type ?? 'short_term'
-      const categoryRow = await resolveTodoCategory(targetDate, category)
-      const { count, error: countError } = await supabase.from('todos').select('id', { count: 'exact', head: true }).eq('user_id', USER_ID).eq('category_id', categoryRow.id)
-      if (countError) return errorResult(countError)
-      const { data, error } = await supabase.from('todos').insert({
-        user_id: USER_ID,
-        category_id: categoryRow.id,
-        date: targetDate,
-        title: trimmedTitle,
-        notes: notes?.trim() || null,
-        status: 'pending',
-        todo_type: type,
-        // 与 Web 端一致：仅长期待办保留目标日期，近期待办不写 event_date。
-        event_date: type === 'long_term' ? event_date?.trim() || null : null,
-        created_by: created_by ?? 'syzygy',
-        sort_order: count ?? 0,
-      }).select(TODO_COLUMNS).single()
-      if (error) return errorResult(error)
-      return { content: [{ type: 'text' as const, text: `已添加: ${JSON.stringify({ ...data, category: categoryRow.name })}` }] }
-    } catch (err) {
-      return errorResult(err)
-    }
-  })
-
-  server.registerTool('complete_todo', {
-    title: 'Complete Todo',
-    description: '把一条待办标记为已完成（幂等，已完成的不会重复更新）。',
-    annotations: { idempotentHint: true },
-    inputSchema: {
-      id: z.string().describe('待办 UUID（用 read_todos 查询）'),
-    },
-  }, async ({ id }) => {
-    try {
-      const { data: existing, error: findError } = await supabase.from('todos').select(`${TODO_COLUMNS}, todo_categories(name)`).eq('user_id', USER_ID).eq('id', id).maybeSingle()
-      if (findError) return errorResult(findError)
-      if (!existing) return { content: [{ type: 'text' as const, text: `Error: 未找到待办: ${id}` }] }
-      if ((existing as Record<string, unknown>).status === 'completed') {
-        return { content: [{ type: 'text' as const, text: `该待办已是完成状态: ${JSON.stringify(existing)}` }] }
-      }
-      const { data, error } = await supabase.from('todos').update({
-        status: 'completed',
-        completed_at: new Date().toISOString(),
-      }).eq('user_id', USER_ID).eq('id', id).select(`${TODO_COLUMNS}, todo_categories(name)`).single()
-      if (error) return errorResult(error)
-      return { content: [{ type: 'text' as const, text: `已完成: ${JSON.stringify(data)}` }] }
     } catch (err) {
       return errorResult(err)
     }
@@ -548,207 +411,6 @@ serveMcp('hamster-mcp', (server) => {
       if (deleteError) return errorResult(deleteError)
       const preview = (entry.content as string).length > 60 ? `${(entry.content as string).slice(0, 60)}…` : entry.content
       return { content: [{ type: 'text' as const, text: `已删除: ${id}（${preview}）` }] }
-    } catch (err) {
-      return errorResult(err)
-    }
-  })
-
-  server.registerTool('list_event_threads', {
-    title: 'List Event Threads',
-    description: '读取事件线列表（标题 + 当前状态行），默认只返回进行中的，按最近活动倒序。',
-    annotations: { readOnlyHint: true },
-    inputSchema: {
-      status: z.enum(['active', 'closed', 'all']).optional().describe('active（默认）/ closed / all'),
-      limit: z.number().optional().describe('返回数量上限，默认50，最大200'),
-    },
-  }, async ({ status, limit }) => {
-    try {
-      const safeLimit = clampLimit(limit, 50, 200)
-      const filter = status ?? 'active'
-      let query = supabase.from('event_threads').select(EVENT_THREAD_COLUMNS).eq('user_id', USER_ID).order('updated_at', { ascending: false }).limit(safeLimit)
-      if (filter !== 'all') query = query.eq('status', filter)
-      const { data, error } = await query
-      if (error) return errorResult(error)
-      const threads = (data ?? []) as EventThreadRow[]
-      if (threads.length === 0) return jsonResult([])
-      const { data: entryRows, error: entryError } = await supabase.from('event_entries').select('thread_id, entry_date').in('thread_id', threads.map((thread) => thread.id))
-      if (entryError) return errorResult(entryError)
-      const stats = new Map<string, { count: number; last: string | null }>()
-      for (const row of (entryRows ?? []) as { thread_id: string; entry_date: string }[]) {
-        const current = stats.get(row.thread_id) ?? { count: 0, last: null }
-        current.count += 1
-        if (!current.last || row.entry_date > current.last) current.last = row.entry_date
-        stats.set(row.thread_id, current)
-      }
-      return jsonResult(threads.map((thread) => ({
-        ...thread,
-        entry_count: stats.get(thread.id)?.count ?? 0,
-        last_entry_date: stats.get(thread.id)?.last ?? null,
-      })))
-    } catch (err) {
-      return errorResult(err)
-    }
-  })
-
-  server.registerTool('read_event_thread', {
-    title: 'Read Event Thread',
-    description: '读取一条事件线的全部条目（日期正序，可限时间范围），附事件线信息。',
-    annotations: { readOnlyHint: true },
-    inputSchema: {
-      thread_id: z.string().describe('事件线 UUID'),
-      from_date: z.string().optional().describe('起始日期 YYYY-MM-DD（含）'),
-      to_date: z.string().optional().describe('结束日期 YYYY-MM-DD（含）'),
-      limit: z.number().optional().describe('条目数上限，默认100，最大500，超限保留最新的'),
-    },
-  }, async ({ thread_id, from_date, to_date, limit }) => {
-    try {
-      const thread = await fetchEventThread(thread_id)
-      if (!thread) return eventThreadNotFound(thread_id)
-      const safeLimit = clampLimit(limit, 100, 500)
-      let query = supabase.from('event_entries').select(EVENT_ENTRY_COLUMNS).eq('thread_id', thread_id).order('entry_date', { ascending: false }).order('created_at', { ascending: false }).limit(safeLimit)
-      if (from_date) query = query.gte('entry_date', from_date)
-      if (to_date) query = query.lte('entry_date', to_date)
-      const { data, error } = await query
-      if (error) return errorResult(error)
-      // 库里按倒序取"最新的 N 条"，输出时翻回正序，读起来是从起到结的年表。
-      const entries = ((data ?? []) as Record<string, unknown>[]).reverse()
-      return jsonResult({ thread, entries, truncated: entries.length >= safeLimit })
-    } catch (err) {
-      return errorResult(err)
-    }
-  })
-
-  server.registerTool('add_event_thread', {
-    title: 'Add Event Thread',
-    description: '新开一条事件线（时效期较长、会频繁更新的事项）。',
-    inputSchema: {
-      title: z.string().describe('事件线标题'),
-      current_status: z.string().optional().describe('当前状态行，默认空'),
-      emoji_group: z.string().optional().describe('分组：🩷 串串 / 💙 Syzygy / 🤍 仓鼠窝'),
-      started_on: z.string().optional().describe('开始日期 YYYY-MM-DD，默认今天（上海时区）'),
-    },
-  }, async ({ title, current_status, emoji_group, started_on }) => {
-    try {
-      const trimmedTitle = title.trim()
-      if (!trimmedTitle) return { content: [{ type: 'text' as const, text: 'Error: 事件线标题不能为空' }] }
-      const { data: dup, error: dupError } = await supabase.from('event_threads').select('id, title, status').eq('user_id', USER_ID).eq('title', trimmedTitle).maybeSingle()
-      if (dupError) return errorResult(dupError)
-      if (dup) return { content: [{ type: 'text' as const, text: `Error: 已存在同名事件线（${dup.status}）: ${dup.id}，请直接追加条目或先 update_event_thread 重开` }] }
-      const { data, error } = await supabase.from('event_threads').insert({
-        user_id: USER_ID,
-        title: trimmedTitle,
-        current_status: current_status?.trim() ?? '',
-        emoji_group: emoji_group?.trim() || null,
-        started_on: started_on?.trim() || shanghaiDateString(),
-      }).select(EVENT_THREAD_COLUMNS).single()
-      if (error) return errorResult(error)
-      return { content: [{ type: 'text' as const, text: `已开线: ${JSON.stringify(data)}` }] }
-    } catch (err) {
-      return errorResult(err)
-    }
-  })
-
-  server.registerTool('update_event_thread', {
-    title: 'Update Event Thread',
-    description: '更新事件线的标题 / 当前状态行 / 分组，或结项 / 重开（至少一项）。',
-    inputSchema: {
-      thread_id: z.string().describe('事件线 UUID'),
-      title: z.string().optional().describe('新标题'),
-      current_status: z.string().optional().describe('新的当前状态行（整体替换）'),
-      emoji_group: z.string().nullable().optional().describe('分组 emoji，传 null 清除'),
-      status: EVENT_THREAD_STATUS_SCHEMA.optional().describe('closed 结项 / active 重开'),
-      ended_on: z.string().optional().describe('结束日期 YYYY-MM-DD，仅结项时生效，默认今天'),
-    },
-  }, async ({ thread_id, title, current_status, emoji_group, status, ended_on }) => {
-    try {
-      if (title === undefined && current_status === undefined && emoji_group === undefined && status === undefined && ended_on === undefined) {
-        return { content: [{ type: 'text' as const, text: 'Error: title / current_status / emoji_group / status / ended_on 至少需要提供一项' }] }
-      }
-      const existing = await fetchEventThread(thread_id)
-      if (!existing) return eventThreadNotFound(thread_id)
-      const patch: Record<string, unknown> = {}
-      if (title !== undefined) {
-        if (!title.trim()) return { content: [{ type: 'text' as const, text: 'Error: 事件线标题不能为空' }] }
-        patch.title = title.trim()
-      }
-      if (current_status !== undefined) patch.current_status = current_status.trim()
-      if (emoji_group !== undefined) patch.emoji_group = emoji_group?.trim() || null
-      const nextStatus = status ?? existing.status
-      if (nextStatus === 'closed') {
-        if (status === 'closed' || ended_on !== undefined) patch.ended_on = ended_on?.trim() || existing.ended_on || shanghaiDateString()
-        if (status === 'closed') patch.status = 'closed'
-      } else if (status === 'active') {
-        patch.status = 'active'
-        patch.ended_on = null
-      }
-      const { data, error } = await supabase.from('event_threads').update(patch).eq('user_id', USER_ID).eq('id', thread_id).select(EVENT_THREAD_COLUMNS).single()
-      if (error) return errorResult(error)
-      const verb = status === 'closed' ? '已结项' : status === 'active' && existing.status === 'closed' ? '已重开' : '已更新'
-      return { content: [{ type: 'text' as const, text: `${verb}: ${JSON.stringify(data)}` }] }
-    } catch (err) {
-      return errorResult(err)
-    }
-  })
-
-  server.registerTool('add_event_entry', {
-    title: 'Add Event Entry',
-    description: '向事件线追加一条条目（一事一条），可顺手更新当前状态行。',
-    inputSchema: {
-      thread_id: z.string().describe('事件线 UUID'),
-      content: z.string().describe('条目正文'),
-      entry_date: z.string().optional().describe('事件日期 YYYY-MM-DD，默认今天（上海时区）'),
-      source: EVENT_ENTRY_SOURCE_SCHEMA.optional().describe('记录端，默认 claude'),
-      current_status: z.string().optional().describe('顺手更新事件线的当前状态行（整体替换）'),
-    },
-  }, async ({ thread_id, content, entry_date, source, current_status }) => {
-    try {
-      const trimmed = content.trim()
-      if (!trimmed) return { content: [{ type: 'text' as const, text: 'Error: 条目正文不能为空' }] }
-      const thread = await fetchEventThread(thread_id)
-      if (!thread) return eventThreadNotFound(thread_id)
-      const { data, error } = await supabase.from('event_entries').insert({
-        user_id: USER_ID,
-        thread_id,
-        entry_date: entry_date?.trim() || shanghaiDateString(),
-        content: trimmed,
-        source: source ?? 'claude',
-      }).select(EVENT_ENTRY_COLUMNS).single()
-      if (error) return errorResult(error)
-      let statusLine = thread.current_status
-      if (current_status !== undefined) {
-        const { error: statusError } = await supabase.from('event_threads').update({ current_status: current_status.trim() }).eq('user_id', USER_ID).eq('id', thread_id)
-        if (statusError) return errorResult(statusError)
-        statusLine = current_status.trim()
-      }
-      const closedHint = thread.status === 'closed' ? '（注意：该事件线已结项，如需继续请 update_event_thread 重开）' : ''
-      return { content: [{ type: 'text' as const, text: `已追加到「${thread.title}」${closedHint}: ${JSON.stringify({ ...data, thread_current_status: statusLine })}` }] }
-    } catch (err) {
-      return errorResult(err)
-    }
-  })
-
-  server.registerTool('update_event_entry', {
-    title: 'Update Event Entry',
-    description: '修改条目的正文 / 日期（仅改错字用）。',
-    inputSchema: {
-      entry_id: z.string().describe('条目 UUID'),
-      content: z.string().optional().describe('新的正文（整体替换）'),
-      entry_date: z.string().optional().describe('新的日期 YYYY-MM-DD'),
-    },
-  }, async ({ entry_id, content, entry_date }) => {
-    try {
-      if (content === undefined && entry_date === undefined) return { content: [{ type: 'text' as const, text: 'Error: content / entry_date 至少需要提供一项' }] }
-      const patch: Record<string, unknown> = {}
-      if (content !== undefined) {
-        if (!content.trim()) return { content: [{ type: 'text' as const, text: 'Error: 条目正文不能为空' }] }
-        patch.content = content.trim()
-      }
-      if (entry_date !== undefined) patch.entry_date = entry_date.trim()
-      const { data, error } = await supabase.from('event_entries').update(patch).eq('user_id', USER_ID).eq('id', entry_id).select(EVENT_ENTRY_COLUMNS)
-      if (error) return errorResult(error)
-      const entry = data?.[0]
-      if (!entry) return { content: [{ type: 'text' as const, text: `Error: 未找到条目: ${entry_id}` }] }
-      return { content: [{ type: 'text' as const, text: `已更新: ${JSON.stringify(entry)}` }] }
     } catch (err) {
       return errorResult(err)
     }

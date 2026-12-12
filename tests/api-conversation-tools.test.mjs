@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { ApiModelStream } from '../supabase/functions/conversation-dispatch/api-model-stream.ts'
 import { API_TOOL_CATALOG, apiToolCatalogForVersion, mergeApiToolSelection, normalizeToolSelection, toolResult, summarizeApiUsage } from '../supabase/functions/conversation-dispatch/api-tool-contract.ts'
-import { executeApiTool, discoverTools } from '../supabase/functions/conversation-dispatch/api-tool-runtime.ts'
+import { executeApiTool, discoverTools, selectedTools } from '../supabase/functions/conversation-dispatch/api-tool-runtime.ts'
 import { startApiConversation } from '../supabase/functions/conversation-dispatch/api-conversation-runner.ts'
 
 function memoryClient(selected = []) {
@@ -121,14 +121,26 @@ test('AAB does not borrow GPT identity for an unrelated model', async()=>{
 
 test('catalog rollout preserves invisible permissions for old Apps and permits explicit v2 revocation',()=>{
   assert.equal(apiToolCatalogForVersion(undefined).length,20)
-  assert.equal(apiToolCatalogForVersion(2).length,27)
+  assert.equal(apiToolCatalogForVersion(2).length,24)
   const current=['memo__add_memo','timeline__recent_timeline']
   assert.deepEqual(mergeApiToolSelection([],current,undefined),['memo__add_memo'])
   assert.deepEqual(mergeApiToolSelection([],current,2),[])
   assert.throws(()=>mergeApiToolSelection(['memo__add_memo'],[],undefined))
   assert.throws(()=>mergeApiToolSelection(['memo__delete_memo'],[],2))
 })
-test('Memo and To do share the correct MCP and only selected schemas reach the model',async t=>{
+test('retired grants do not break settings or enable new tools in existing sessions',async()=>{
+  const old=['todo__read_todos','todo__add_todo','todo__complete_todo']
+  const saved=API_TOOL_CATALOG.map(t=>t.id).concat(old)
+  const current=await selectedTools(memoryClient(saved),'u','s')
+  assert.deepEqual(current,API_TOOL_CATALOG.map(t=>t.id).sort())
+  assert.deepEqual(await selectedTools(memoryClient(old),'u','s'),[])
+  assert.deepEqual(mergeApiToolSelection([],old.concat('memo__add_memo'),undefined),['memo__add_memo'])
+  assert.deepEqual(mergeApiToolSelection([],old,2),[])
+  assert.throws(()=>mergeApiToolSelection(old,[],2))
+  await assert.rejects(selectedTools(memoryClient(['todo__unknown']),'u','s'))
+})
+
+test('discovery omits retired tools even if the server still lists them',async t=>{
   const requests=[]
   t.mock.method(globalThis,'fetch',async(url,init)=>{
     assert.ok(String(url).endsWith('/hamster-mcp'))
@@ -140,10 +152,10 @@ test('Memo and To do share the correct MCP and only selected schemas reach the m
     ]}}),{headers:{'content-type':'application/json'}})
   })
   const discovered=await discoverTools(['memo__add_memo','todo__add_todo'],'https://test.invalid',{},AbortSignal.timeout(5000))
-  assert.deepEqual(discovered.definitions.map(x=>x.function.name),['memo__add_memo','todo__add_todo'])
+  assert.deepEqual(discovered.definitions.map(x=>x.function.name),['memo__add_memo'])
   assert.deepEqual(requests.sort(),['initialize','tools/list'])
 })
-test('Memo and To do writes use truthful provenance, preserve receipts and honor revocation',async t=>{
+test('Memo writes preserve provenance and receipts, retired and revoked writes fail closed',async t=>{
   const selected=['memo__add_memo','todo__add_todo','todo__complete_todo'];const client=memoryClient(selected)
   const bodies=[]
   t.mock.method(globalThis,'fetch',async(url,init)=>{
@@ -151,15 +163,15 @@ test('Memo and To do writes use truthful provenance, preserve receipts and honor
     const body=JSON.parse(init.body);bodies.push(body)
     return new Response(JSON.stringify({id:body.id,result:{content:[{text:'saved'}]}}),{headers:{'content-type':'application/json'}})
   })
-  for (const [name,args] of [['memo__add_memo',{content:'test',source:'user'}],['todo__add_todo',{title:'test',created_by:'串串'}],['todo__complete_todo',{id:'test'}]]) {
-    const opts={...baseOptions(client),selected,name,argumentsText:JSON.stringify(args)}
-    assert.equal((await executeApiTool(opts)).ok,true)
-    assert.equal((await executeApiTool(opts)).ok,true)
-  }
-  assert.equal(bodies.length,3)
+  const opts={...baseOptions(client),selected,name:'memo__add_memo',argumentsText:'{"content":"test","source":"user"}'}
+  assert.equal((await executeApiTool(opts)).ok,true)
+  assert.equal((await executeApiTool(opts)).ok,true)
+  assert.equal(bodies.length,1)
   assert.equal(bodies[0].params.arguments.source,'api')
-  assert.equal(bodies[1].params.arguments.created_by,'syzygy')
+  for (const name of ['todo__add_todo','todo__complete_todo']) {
+    assert.equal((await executeApiTool({...baseOptions(client),selected,name})).ok,false)
+  }
   client.tables.api_conversation_tools[0].enabled_tools=[]
-  assert.equal((await executeApiTool({...baseOptions(client),selected,name:'todo__complete_todo',argumentsText:'{"id":"another"}'})).ok,false)
-  assert.equal(bodies.length,3)
+  assert.equal((await executeApiTool({...baseOptions(client),selected,name:'memo__add_memo',argumentsText:'{"content":"another"}'})).ok,false)
+  assert.equal(bodies.length,1)
 })

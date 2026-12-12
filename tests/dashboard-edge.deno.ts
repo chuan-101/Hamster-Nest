@@ -101,8 +101,19 @@ Deno.test('real MCP transport with mock auth and PostgREST, no network', async (
     assert.equal((await send('tools/list', {}, false)).status, 401)
     const { tools } = await invoke('tools/list', {})
     assert.equal(tools.filter((t: { name: string }) => t.name.startsWith('dashboard_')).length, 9)
-    assert.ok(tools.some((t: { name: string }) => t.name === 'read_todos'))
-    assert.ok(tools.some((t: { name: string }) => t.name === 'list_event_threads'))
+    assert.equal(tools.length, 29)
+    const names = new Set(tools.map((t: { name: string }) => t.name))
+    for (const name of [
+      'read_todos', 'add_todo', 'complete_todo',
+      'list_event_threads', 'read_event_thread', 'add_event_thread',
+      'update_event_thread', 'add_event_entry', 'update_event_entry',
+    ]) {
+      assert.equal(names.has(name), false, name)
+    }
+    const before = calls.length
+    const retired = await send('tools/call', { name: 'read_todos', arguments: {} })
+    assert.match(await retired.text(), /not found|unknown tool|not registered/i)
+    assert.equal(calls.length, before)
     for (
       const [key, args] of Object.entries({
         sections: {},
