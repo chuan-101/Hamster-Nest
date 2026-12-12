@@ -691,7 +691,7 @@ const HamsterConsolePage = ({ user }: { user: User | null }) => {
   const handleSaveAgentSettings = async () => {
     if (!supabase || !agentSettings) return
 
-    let parsedSchedule: Json = {}
+    let parsedSchedule: Record<string, Json> = {}
     if (perChannelScheduleText.trim()) {
       try {
         const parsed = JSON.parse(perChannelScheduleText) as unknown
@@ -699,7 +699,7 @@ const HamsterConsolePage = ({ user }: { user: User | null }) => {
           setErrorMessage('每渠道计划必须是 JSON 对象。')
           return
         }
-        parsedSchedule = parsed as Json
+        parsedSchedule = parsed as Record<string, Json>
       } catch {
         setErrorMessage('每渠道计划 JSON 解析失败，请检查格式。')
         return
