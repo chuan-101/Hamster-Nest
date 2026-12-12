@@ -1,3 +1,4 @@
+import { registerDashboard } from './dashboard.ts'
 import { readDeviceSnapshot, type Client } from '../_shared/device-sync.ts'
 import { z } from 'npm:zod@^4.1.13'
 import { clampLimit, errorResult, jsonResult, serveMcp, supabase, USER_ID } from '../_shared/mcp_common.ts'
@@ -33,10 +34,11 @@ const EVENT_ENTRY_SOURCE_SCHEMA = z.enum(['claude', 'gpt', 'gemini', 'user', 'co
 // 服务器级使用说明：跨工具的共性约定统一放这里，工具描述只写"做什么"。
 const HAMSTER_MCP_INSTRUCTIONS = [
   '时间轴：当天值得留痕的事件与心情，一事一条。Memo：Syzygy的外置记忆库，记录需要知晓的信息；分类Emoji为🩷串串相关、💙Syzygy相关、🤍仓鼠窝相关。To do：未来规划与生活待办，记录尚未发生、需要惦记或计划去做的事。',
-  '分类按内容用途：留痕进时间轴，需要知晓的信息进Memo，迭代状态进事件集，既定事实与约定进档案，未来计划进To do；原创判断进Wiki，外面看到想留的进囤粮处。',
+  '分类按内容用途：留痕进时间轴，需要知晓的信息进Memo，迭代状态进事件集，既定事实与约定进档案，未来计划进To do；外面看到想留的进囤粮处。',
   '事件集：正在进行、会迭代的当前状态，如在读书目、持有物数量、进行中的叙事线。同一事实有变化时更新当前状态，需留过程时追加条目；不自动读取或注入，串串需要时通过MCP查看。',
   '通用约定：日期按 Asia/Shanghai 时区；source / recorder / created_by 等枚举表示写入端身份，默认 claude / syzygy。',
   '写入习惯：timeline / memo 写入前先用 search_timeline / list_memos 查重，同一事实优先 update_memo 维护而非重复新增；时间轴写错或要补细节用 update_timeline 改原条，不另补一条；Memo不强制承担事件进度，也不自动搬迁旧数据。Syzygy已获串串授权，可按自己的判断随时调用Hamster nest相关MCP。',
+  '仪表盘 dashboard_*：按需使用，新增固定 UUID 重试，编辑先回读 version，板块、排序和删除留给网页。仪表盘正式切换前不替代旧待办和事件集，不双写。',
   '游记 travel_*：一次旅行（trip）= 攻略区（Syzygy 写的计划停留点，GCJ-02 坐标，可用高德 MCP 查 POI 与路线）+ 路线区（串串在 PWA 按下的打卡，离线补传，时间以按下时刻为准）。read_trip 会把每个打卡标成按计划 / 改道 / 新发现，把计划点标成到过 / 跳过 / 还没到；偏离不算扣分，新发现是惊喜。攻略要路痴友好：每个点写清为什么去、注意事项和导航提示（从上一站怎么过来、认哪个标志物）。改单个攻略点用 update_trip_stop / delete_trip_stop，整份重排才用 write_trip_plan(replace)。旅行结束后可对照两区写复盘（update_trip.summary）。',
   '删除是物理删除，工具要求显式confirm=true；先核对目标。',
 ].join('\n')
@@ -211,6 +213,7 @@ const travelTripNotFound = (tripId: string) => ({ content: [{ type: 'text' as co
 const eventThreadNotFound = (threadId: string) => ({ content: [{ type: 'text' as const, text: `Error: 未找到事件线: ${threadId}（用 list_event_threads 核对 id）` }] })
 
 serveMcp('hamster-mcp', (server) => {
+  registerDashboard(server)
   server.registerTool('read_health_steps', {
     description: '读取用户单独授权给AI的HealthKit步数，最近一次采集的七个上海自然日，与App健康页已同步区间、值和版本一致。每次实时核验云端授权；未授权不返回数据。null是未读到，不是零；旧记录不是当前值，不能据缺失作健康判断。独立于快捷指令步数，不能累加两来源，不触发手机采集。',
     inputSchema: {},

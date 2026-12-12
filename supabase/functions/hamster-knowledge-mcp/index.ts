@@ -35,118 +35,13 @@ const textResult = (text: string) => ({ content: [{ type: 'text' as const, text 
 
 // 服务器级使用说明：跨工具的共性约定统一放这里，工具描述只写"做什么"。
 const KNOWLEDGE_MCP_INSTRUCTIONS = [
-  '知识域四块：Wiki（串串或与Syzygy共同长出的原创判断与哲学，status 分 draft / published）、记忆档案 archives（十年后仍会被原样引用的既定事实与约定，scope 分 chuanchuan / syzygy）、囤粮处 stash（格子树 + 粮食 + 留言）、灵感札记 idea（本子 + 灵感 + 留言）。学习库图谱已退休，工具已下线。',
+  '知识域三块：记忆档案 archives（十年后仍会被原样引用的既定事实与约定，scope 分 chuanchuan / syzygy）、囤粮处 stash（格子树 + 粮食 + 留言）、灵感札记 idea（本子 + 灵感 + 留言）。学习库图谱已退休，工具已下线。',
   '写入习惯：add 前先用对应的 search_* / stash_read 查重，已有条目优先 update_* 维护；update 传入的 content / tags / metadata 均为整体替换，改前先读原值。',
-  'Wiki 标签家规：写入前先 list_wiki_tags 看现有分类与标签，能复用不新造；每条 3-5 个，只选会被多条目复用的检索词（人名 / 概念 / 主题域），不造一次性描述短语，日期不进标签。',
   '囤粮处 stash_*（2026-09-18 起）：平时看到想留的东西一律进囤粮处。囤粮处是颊囊不是胃：格子（stash_folders，自引用树，一次只看一层）+ 粮食（stash_items：title + url / content 至少一样，不分类型，类型语义由格子承担）+ 留言。folder_id 为空即「待归仓」，拿不准放哪就不传 folder_id；串串已授权Syzygy根据自己的判断随时使用相关MCP。链接按归一化 url_key 去重，重复囤会原样返回已有那条而不报错，要补话用 stash_comment。吃掉（读过 / 看过 / 用过）用 stash_update 把 status 改成 eaten。',
   '灵感札记 idea_*（2026-11-30 起）：串串自己的小句子、小脑洞，不是外面叼回来的东西（那些进囤粮处）。本子（idea_notebooks，一层平铺）+ 灵感（idea_notes：content 必填，notebook_id 为空即「随手」）+ 留言。status 三段：seed 🌰 种子 → sprout 🌱 发芽 → bloom 🌸 开花（用进作品里了，bloom_note 写开在了哪里）。灵感是她的原话：不改写 content、不自动打标签 / 归类，挪本子和改状态只在她说了之后做。翻灵感时用 idea_read(unanswered=true) 找还没接话的，读完用 idea_comment 留言：接住、追问、延展、提建议都行，像在她本子边上写批注，不要写成审稿意见。',
 ].join('\n')
 
 serveMcp('hamster-knowledge-mcp', (server) => {
-  server.registerTool('search_wiki', {
-    title: 'Search Wiki',
-    description: '按关键词搜索 Wiki 条目。',
-    annotations: { readOnlyHint: true },
-    inputSchema: {
-      query: z.string().describe('搜索关键词'),
-      limit: z.number().optional().describe('返回数量上限，默认10'),
-    },
-  }, async ({ query, limit }) => {
-    const { data, error } = await supabase.from('wiki_entries').select('id, title, content, category, tags, status, created_at, updated_at').eq('user_id', USER_ID).or(`title.ilike.%${query}%,content.ilike.%${query}%`).order('updated_at', { ascending: false }).limit(limit ?? 10)
-    if (error) return errorResult(error)
-    return jsonResult(data)
-  })
-
-  server.registerTool('read_wiki', {
-    title: 'Read Wiki',
-    description: '读取 Wiki 条目列表（更新时间倒序）。',
-    annotations: { readOnlyHint: true },
-    inputSchema: { limit: z.number().optional().describe('返回数量，默认20') },
-  }, async ({ limit }) => {
-    const { data, error } = await supabase.from('wiki_entries').select('id, title, category, tags, status, updated_at').eq('user_id', USER_ID).order('updated_at', { ascending: false }).limit(limit ?? 20)
-    if (error) return errorResult(error)
-    return jsonResult(data)
-  })
-
-  server.registerTool('list_wiki_tags', {
-    title: 'List Wiki Tags',
-    description: '列出 Wiki 现有分类与标签及各自使用次数（按频次降序）。写入 / 改标签前先看这份清单，能复用就不新造。',
-    annotations: { readOnlyHint: true },
-    inputSchema: {},
-  }, async () => {
-    const { data, error } = await supabase.from('wiki_entries').select('category, tags').eq('user_id', USER_ID)
-    if (error) return errorResult(error)
-    const categoryCounts = new Map<string, number>()
-    const tagCounts = new Map<string, number>()
-    for (const row of (data ?? []) as { category: string; tags: string[] | null }[]) {
-      categoryCounts.set(row.category, (categoryCounts.get(row.category) ?? 0) + 1)
-      for (const tag of row.tags ?? []) tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1)
-    }
-    const sorted = (counts: Map<string, number>) =>
-      Array.from(counts.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name, count]) => ({ name, count }))
-    return jsonResult({ categories: sorted(categoryCounts), tags: sorted(tagCounts) })
-  })
-
-  server.registerTool('add_wiki', {
-    title: 'Add Wiki Entry',
-    description: '新建一条 Wiki 条目，status 默认 draft。写入前先 search_wiki 查重、list_wiki_tags 看现有分类与标签。',
-    inputSchema: {
-      title: z.string().describe('条目标题'),
-      content: z.string().describe('条目正文（Markdown）'),
-      category: z.string().optional().describe('分类名称，默认「未分类」；优先复用现有分类'),
-      tags: z.array(z.string()).optional().describe('标签数组，默认空；3-5 个为宜，按标签家规优先复用现有标签'),
-      status: z.enum(['draft', 'published']).optional().describe('条目状态，默认 draft'),
-    },
-  }, async ({ title, content, category, tags, status }) => {
-    try {
-      if (!title.trim()) return { content: [{ type: 'text' as const, text: 'Error: 条目标题不能为空' }] }
-      const { data, error } = await supabase.from('wiki_entries').insert({
-        user_id: USER_ID,
-        title: title.trim(),
-        content,
-        category: category?.trim() || '未分类',
-        tags: tags ?? [],
-        status: status ?? 'draft',
-      }).select('id, title, category, tags, status, created_at, updated_at').single()
-      if (error) return errorResult(error)
-      return { content: [{ type: 'text' as const, text: `Wiki 条目已创建: ${JSON.stringify(data)}` }] }
-    } catch (err) {
-      return errorResult(err)
-    }
-  })
-
-  server.registerTool('update_wiki', {
-    title: 'Update Wiki Entry',
-    description: '更新 Wiki 条目的标题 / 正文 / 分类 / 标签 / 状态（至少一项；正文整体替换）。',
-    inputSchema: {
-      id: z.string().describe('条目 UUID（用 search_wiki / read_wiki 查询）'),
-      title: z.string().optional().describe('新标题'),
-      content: z.string().optional().describe('新正文（整体替换）'),
-      category: z.string().optional().describe('新分类名称'),
-      tags: z.array(z.string()).optional().describe('新标签数组（整体替换），遵循与 add_wiki 相同的标签家规'),
-      status: z.enum(['draft', 'published']).optional().describe('新状态：draft / published'),
-    },
-  }, async ({ id, title, content, category, tags, status }) => {
-    try {
-      if (title === undefined && content === undefined && category === undefined && tags === undefined && status === undefined) {
-        return { content: [{ type: 'text' as const, text: 'Error: title / content / category / tags / status 至少需要提供一项' }] }
-      }
-      if (title !== undefined && !title.trim()) return { content: [{ type: 'text' as const, text: 'Error: 条目标题不能为空' }] }
-      const updates: Record<string, unknown> = { updated_at: new Date().toISOString() }
-      if (title !== undefined) updates.title = title.trim()
-      if (content !== undefined) updates.content = content
-      if (category !== undefined) updates.category = category.trim() || '未分类'
-      if (tags !== undefined) updates.tags = tags
-      if (status !== undefined) updates.status = status
-      const { data, error } = await supabase.from('wiki_entries').update(updates).eq('user_id', USER_ID).eq('id', id).select('id, title, category, tags, status, created_at, updated_at')
-      if (error) return errorResult(error)
-      if (!data || data.length === 0) return { content: [{ type: 'text' as const, text: `Error: 未找到 Wiki 条目: ${id}` }] }
-      return { content: [{ type: 'text' as const, text: `Wiki 条目已更新: ${JSON.stringify(data[0])}` }] }
-    } catch (err) {
-      return errorResult(err)
-    }
-  })
-
   server.registerTool('list_archive_categories', {
     title: 'List Archive Categories',
     description: '列出记忆档案分类树，可按 scope 筛选。',

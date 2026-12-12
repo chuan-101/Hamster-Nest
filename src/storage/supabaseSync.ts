@@ -1340,7 +1340,7 @@ export const updateRpSessionDashboard = async (
     playerDisplayName?: string
     playerAvatarUrl?: string
     worldbookText?: string
-    settings?: Json
+    settings?: NonNullable<Json>
     rpContextTokenLimit?: number
     rpKeepRecentMessages?: number
   },
@@ -1354,7 +1354,7 @@ export const updateRpSessionDashboard = async (
     player_display_name?: string
     player_avatar_url?: string
     worldbook_text?: string
-    settings?: Json
+    settings?: NonNullable<Json>
     rp_context_token_limit?: number
     rp_keep_recent_messages?: number
   } = {
@@ -1371,7 +1371,7 @@ export const updateRpSessionDashboard = async (
     nextUpdates.worldbook_text = updates.worldbookText
   }
   if (typeof updates.settings !== 'undefined') {
-    nextUpdates.settings = updates.settings as Json
+    nextUpdates.settings = updates.settings
   }
   if (typeof updates.rpContextTokenLimit !== 'undefined') {
     nextUpdates.rp_context_token_limit = updates.rpContextTokenLimit
@@ -1471,7 +1471,7 @@ export const createRpMessage = async (
       role,
       content,
       created_at: now,
-      meta: (options?.meta ?? {}) as Json,
+      meta: (options?.meta ?? {}) as Record<string, Json>,
     })
     .select('id,session_id,user_id,role,content,created_at,client_id,client_created_at,meta')
     .single()
@@ -1537,8 +1537,8 @@ export const createRpNpcCard = async (
       user_id: payload.userId,
       display_name: payload.displayName,
       system_prompt: normalizedSystemPrompt,
-      model_config: normalizedModelConfig as Json,
-      api_config: normalizedApiConfig as Json,
+      model_config: normalizedModelConfig as Record<string, Json>,
+      api_config: normalizedApiConfig as Record<string, Json>,
       enabled: payload.enabled ?? false,
       created_at: now,
       updated_at: now,
@@ -1569,8 +1569,8 @@ export const updateRpNpcCard = async (
     updated_at: string
     display_name?: string
     system_prompt?: string
-    model_config?: Json
-    api_config?: Json
+    model_config?: Record<string, Json>
+    api_config?: Record<string, Json>
     enabled?: boolean
   } = {
     updated_at: new Date().toISOString(),
@@ -1582,10 +1582,10 @@ export const updateRpNpcCard = async (
     nextUpdates.system_prompt = updates.systemPrompt ?? ''
   }
   if (typeof updates.modelConfig !== 'undefined') {
-    nextUpdates.model_config = (updates.modelConfig ?? {}) as Json
+    nextUpdates.model_config = (updates.modelConfig ?? {}) as Record<string, Json>
   }
   if (typeof updates.apiConfig !== 'undefined') {
-    nextUpdates.api_config = (updates.apiConfig ?? {}) as Json
+    nextUpdates.api_config = (updates.apiConfig ?? {}) as Record<string, Json>
   }
   if (typeof updates.enabled !== 'undefined') {
     nextUpdates.enabled = updates.enabled
