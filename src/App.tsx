@@ -48,6 +48,7 @@ import {
   updateRemoteSessionReasoningOverride,
 } from './storage/supabaseSync'
 import { supabase } from './supabase/client'
+import { GAME_MODE_SEALED } from './constants/sealedFeatures'
 import './App.css'
 import SettingsPage from './pages/SettingsPage'
 import SnacksPage from './pages/SnacksPage'
@@ -191,6 +192,9 @@ const initialSnapshot = loadSnapshot()
 
 const loadInitialDisplayMode = (): AppDisplayMode => {
   if (typeof window === 'undefined') {
+    return 'phone'
+  }
+  if (GAME_MODE_SEALED) {
     return 'phone'
   }
   const storedMode = window.localStorage.getItem(APP_DISPLAY_MODE_STORAGE_KEY)
