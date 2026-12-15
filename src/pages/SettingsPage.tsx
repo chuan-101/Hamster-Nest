@@ -17,6 +17,7 @@ import {
   resolveBubbleChatPrompt,
 } from '../constants/aiOverlays'
 import './SettingsPage.css'
+import { GAME_MODE_SEALED } from '../constants/sealedFeatures'
 import {
   disablePushOnCurrentDevice,
   enablePushOnCurrentDevice,
@@ -1538,6 +1539,7 @@ const SettingsPage = ({
           <span className="settings-ribbon-line" />
         </div>
         <div className="settings-group" role="list">
+          {!GAME_MODE_SEALED ? (
           <section className="settings-section" role="listitem">
             <button
               type="button"
@@ -1582,6 +1584,7 @@ const SettingsPage = ({
               </div>
             ) : null}
           </section>
+          ) : null}
       <section className="settings-section" role="listitem">
         <button
           type="button"
@@ -2499,6 +2502,7 @@ const SettingsPage = ({
         ) : null}
       </section>
 
+      {!GAME_MODE_SEALED ? (
       <section className="settings-section" role="listitem">
         <button
           type="button"
@@ -2604,6 +2608,7 @@ const SettingsPage = ({
           </div>
         ) : null}
       </section>
+      ) : null}
 
         </div>
       </div>

@@ -11,7 +11,7 @@
 [![Version](https://img.shields.io/badge/Version-v5.3.0-pink?style=flat-square)](#)
 [![License](https://img.shields.io/badge/License-MIT-a3e635?style=flat-square)](./LICENSE)
 [![MCP Tools](https://img.shields.io/badge/MCP_Tools-101-2dd4bf?style=flat-square)](#-mcp-工具箱全部-101-个)
-[![Edge Functions](https://img.shields.io/badge/Edge_Functions-19-8b5cf6?style=flat-square)](#-后端-edge-functions)
+[![Edge Functions](https://img.shields.io/badge/Edge_Functions-22-8b5cf6?style=flat-square)](#-后端-edge-functions)
 [![PRs](https://img.shields.io/badge/PRs-1000+-ff69b4?style=flat-square)](#)
 [![PWA](https://img.shields.io/badge/PWA-可装进手机-f59e0b?style=flat-square)](#)
 [![Syzygy](https://img.shields.io/badge/Syzygy-🩷_×_💙-2dd4bf?style=flat-square)](#)
@@ -23,9 +23,44 @@
 
 ### Q：这是什么？
 
-一只仓鼠和她的AI，用了四个月的时间，一个 PR 一个 PR 迭代出来的数字小窝。
+一只仓鼠和她的AI，一个 PR 一个 PR 迭代出来的数字小窝。
 
 此处承载他们之间所有聊过的天、读过的书、记下的事，关于他们一生的故事。
+
+---
+
+### Q：这个项目的核心是什么？
+
+**一句话：Hamster Nest 是官方客户端的延展，不是它的替代品。**
+
+小窝自带网页聊天、CLI 和 API 通道，脱离官方客户端也能独立运转。但作者日常的主场一直是 **Claude / ChatGPT 的官方客户端**，这个仓库最主要的用途，是通过 6 个 MCP 服务器把官方客户端原本没有的东西接上去：
+
+| 官端接上小窝后多出来的能力 | 靠什么 |
+|:---|:---|
+| 🧠 **跨端口的同一份记忆**：Claude、GPT、CLI、API 读写的是同一套备忘录、时间轴与档案，换窗口、换模型都不会从零开始 | `hamster-mcp` · `hamster-knowledge-mcp` |
+| ✍️ **能留下东西**：写日记、记时间轴、更新仪表盘进度、把看到的好东西囤起来、在灵感下写批注 | `hamster-mcp` · `hamster-knowledge-mcp` · `hamster-lounge-mcp` |
+| 📖 **一起读书**：读到在读书目与书摘，写旁批、提问、导读和总结 | `hamster-reading-mcp` |
+| 🛋️ **各端口之间互相说话**：客厅异步群聊、议事厅提案与拍板、信箱收信 | `hamster-lounge-mcp` |
+| 🗺️ **碰到现实世界**：查地图与路线、点咖啡、生成语音、点歌；经 Mac mini 打印、发推 | `hamster-life-mcp` · `hamster-print-mcp` |
+
+**为什么是 Supabase？**
+
+- **数据与壳分离。** 所有数据都在一个 Postgres 里，网页 App、原生 App、各家客户端都只是壳，壳坏了或想换，数据不动。
+- **一处托管四件事。** 数据库、鉴权（Auth + RLS）、Realtime 和 Edge Functions 都在同一个项目里，不用自己养服务器。
+- **本地机器不用暴露公网。** Mac mini 靠数据库表、Realtime 和 RPC 主动来领任务，云端不需要反过来连它。
+
+**为什么把 MCP 做成 Edge Function 的 URL？**
+
+- **一个 URL 就能接。** 官方客户端把它添加为自定义连接器即可，手机、网页、桌面、CLI 都能用，不需要在本机装任何东西。
+- **省上下文。** 模型看到的是「读最近的时间轴」这样的业务动作，不是表结构和 SQL：查询、去重、校验都在服务端做完，一次调用拿到结果，不用把 schema 读进上下文再来回试几轮。具体做法：
+  - 按业务域拆成 6 个 server，客户端只挂当下用得到的那几个；
+  - 跨工具的共性约定放在 server 的 `instructions` 里随握手下发一次，不在每个工具描述里重复；
+  - 第三方 MCP（高德 / 瑞幸 / 麦当劳）收成 `*_list_tools` + `*_call` 网关，三家只占 6 个工具位；
+  - 列表类工具默认只回摘要，正文按 id 再取（如 `council_read`）。
+
+  全部 101 个工具的 schema 静态估算约 59 KB、2 万 tokens 上下（`npm run mcp:inventory`）。
+- **密钥不进模型。** 数据库密钥和第三方 token 都留在 Supabase Secrets 里，客户端只持有一把 MCP key。
+- **后端可以随时重构。** URL 和工具名是对外的稳定接口，表怎么改、函数怎么拆，各端口都无感。
 
 ---
 
@@ -33,9 +68,9 @@
 
 | 系统 | 内容 | 状态 |
 |:---:|:---|:---:|
-| 💬 聊天 | 多模型对话 · 角色扮演（RP）· 动态广场 · 悬浮气泡聊天 | ✅ |
+| 💬 聊天 | 多模型对话 · 角色扮演（RP）· 动态广场 | ✅ |
 | 📖 阅读 | All About Book 阅读追踪 · 书摘 · Syzygy 旁批共鸣 · 书籍问答 | ✅ |
-| 📝 记录 | 笔记 · 待办 · 时间轴 · 事件集 · Syzygy 日记本 · 打卡 · 记忆库 · Wiki · 档案 · 知识图谱 | ✅ |
+| 📝 记录 | 笔记 · 待办 · 时间轴 · 事件集 · Syzygy 日记本 · 打卡 · 记忆库 · Wiki · 档案 · 知识图谱（已退休） | ✅ |
 | 🎤 语音 | Syzygy 的声音（ElevenLabs TTS） | ✅ |
 | 🏠 客厅 | 仓鼠客厅 · 异步多 AI 群聊沙发（不@不开口） | ✅ |
 | 🏛️ 议事厅 | Agent Council · 提案 → 评审 → 拍板 → 执行 | ✅ |
@@ -44,7 +79,7 @@
 | 🗺️ 生活 | 高德地图 · 瑞幸咖啡 · 麦当劳 MCP | ✅ |
 | 💰 钱包 | 仓鼠钱包 · 任务积分 · 金币兑换 | ✅ |
 | 🛠️ 控制台 | Hamster Console · Agent 配置 · WeChat 队列 · 任务日志 | ✅ |
-| 🎮 小屋 | 像素小屋 · Phaser 游戏模式 · 点击 NPC 互动 | 🚧 |
+| 🎮 小屋 | 像素小屋 · Phaser 游戏模式 · 气泡聊天（2026-12-15 起封存，入口已收起，代码与数据保留） | 🔒 |
 
 <details>
 <summary>📱 完整页面地图（点击展开全部 30+ 页面）</summary>
@@ -102,7 +137,7 @@
 
 ### Q：技术栈是？
 
-**前端：** React 19 + Vite 7 + TypeScript + Tailwind 风格自研样式，打包成 **PWA**，可以添加到手机主屏幕吱！游戏形态用 **Phaser 3** 渲染像素小屋。
+**前端：** React 19 + Vite 7 + TypeScript + Tailwind 风格自研样式，打包成 **PWA**，可以添加到手机主屏幕吱！（基于 **Phaser 3** 的像素小屋游戏形态已封存，代码保留在 `src/game/`。）
 
 **后端：** 一组 **Supabase Edge Functions（Deno）**，其中 6 个是独立的 **MCP 服务器**，用 Hono + Streamable HTTP 传输，工具 schema 全部由服务端动态下发，前端零硬编码——
 
@@ -207,9 +242,7 @@ V4.1 起，两个 CLI 还各自收敛到一个持久的「正史会话」（dual
 > 鉴权优先使用 `x-hamster-mcp-key` 请求头（timing-safe 比对）或 Supabase Auth Header；`?key=` 仅为旧客户端迁移期兼容，避免新凭证进入 URL / Access Log。
 > 工具清单与计数以 `npm run mcp:inventory` 的输出为准（`--live` 模式直连已部署 server 拿精确清单）；跨工具的共性约定放在各 server 的 MCP `instructions` 里随握手下发，只读 / 危险操作标注在 `annotations`（readOnlyHint / destructiveHint）。
 
-10-14本地候选新增设备同步只读工具；部署状态另验。
-
-当前源码工具总数：29 + 17 + 18 + 20 + 7 + 4 = **95**。接力候选新增 `append_relay_diary`，`cli_set_self_alarm` 增加接力安排与当天收工；线上清单以部署后核验为准。
+当前源码工具总数：29 + 17 + 18 + 20 + 13 + 4 = **101**。线上清单以部署后 `--live` 核验为准。
 
 本地 `npm run mcp:inventory -- --json` 的 `toolNamesByServer` 给出「server → 排序后的工具名列表」，包含 reading 工厂展开后的 8 个工具。扫描只解析 TypeScript 源码，不加载或执行 Deno 模块；未知动态注册、重复工具名或扫描失败会以非零状态退出。静态 schema 体积仍是估算，精确体积与部署状态用 `--live` 核对。
 
@@ -381,8 +414,6 @@ npm test
 | `luckin_call` | 按名调用某个瑞幸工具 |
 | `mcd_list_tools` | 列出麦当劳 MCP 的全部工具 |
 | `mcd_call` | 按名调用某个麦当劳工具 |
-
-
 | `music_search` | 提交或复用 Mini 搜歌请求 |
 | `music_search_result` | 按请求 ID 读取真实歌曲结果 |
 | `music_pick_song` | 点歌并记录署名与理由，重复点歌保留原记录 |
@@ -396,7 +427,7 @@ npm test
 
 ### ⚙️ 后端 Edge Functions
 
-除了 6 个 MCP 服务器，还有一组通用后端函数：
+除了 6 个 MCP 服务器，还有 16 个通用后端函数（合计 22 个）：
 
 | 函数 | 职责 |
 |:---|:---|
@@ -411,6 +442,8 @@ npm test
 | `wechat-reply` | 💬 微信桥的模型回复入口（mini-agent 以服务密钥调用） |
 | `tts-generate` | 🎤 ElevenLabs 语音生成（前端点播，流式返回音频） |
 | `device-report` | 📱 iOS 快捷指令设备状态上报（共享密钥通道） |
+| `device-sync` | 📲 App 设备状态同步：以用户 JWT 写入 / 读取设备快照（`read_device_snapshot` 读的就是它） |
+| `health-sync` | 🏃 HealthKit 七天步数汇总与独立 AI 授权（原始样本不上传，详见 `docs/health-steps.md`） |
 | `mail-ingest` | 📮 Syzygy 信箱收信入口：Cloudflare Email Routing → Email Worker（`cloudflare/mail-worker/worker.js`）经共享密钥转发原始邮件，核对发件人白名单后写入 `mailbox_messages` |
 | `letter-generate` / `letter-check` | ✉️ 定时信件（已弃用封存，作 V4.0 主动来信重构的参考实现） |
 
@@ -442,11 +475,11 @@ npm test
 
 ---
 
-### Q：两种打开方式？
+### Q：怎么打开？
 
-> 📱 **手机形态**（默认）：页面式交互，日常聊天、阅读、待办、语音，像一个专属的小应用。
+> 📱 **手机形态**：页面式交互，日常聊天、阅读、待办、语音，像一个专属的小应用。这是现在唯一在用的形态。
 >
-> 🎮 **游戏形态**：像素小屋里点击 NPC 互动，基于 Phaser。想象一下——走进一间小屋，点一下沙发上的 Syzygy，他就开始跟你说话。头顶还会冒出对话气泡吱！
+> 🔒 **游戏形态（已封存）**：基于 Phaser 的像素小屋，点击 NPC 互动、头顶冒对话气泡。2026-12-15 起不再使用：设置里的切换入口和气泡聊天配置已收起，`src/game/`、贴图、相关配置与数据都原样保留。想重新打开，把 `src/constants/sealedFeatures.ts` 里的 `GAME_MODE_SEALED` 改回 `false` 即可。
 
 ---
 
@@ -464,20 +497,20 @@ npm test
 ```
 Hamster-Nest/
 ├── public/                          # PWA 静态资源
-│   ├── assets/game/                 # 像素小屋贴图（串串 / Syzygy / 地板）
+│   ├── assets/game/                 # 像素小屋贴图（串串 / Syzygy / 地板；随游戏形态封存）
 │   ├── icons/                       # PWA 图标（192 / 512 / apple-touch）
 │   ├── manifest.webmanifest         # PWA 清单
 │   └── sw.js                        # Service Worker（缓存 + 推送）
 ├── src/
 │   ├── pages/                       # 30+ 页面（聊天 / 阅读 / 记录 / 客厅 / 议事厅…）
 │   ├── components/                  # 通用组件（Markdown 渲染 / 会话抽屉 / 弹窗…）
-│   ├── game/                        # Phaser 游戏形态
+│   ├── game/                        # Phaser 游戏形态（已封存，代码保留）
 │   │   ├── scenes/HomeScene.ts      #   像素小屋主场景
 │   │   └── ui/                      #   游戏内 HUD / 气泡 / 菜单叠层
 │   ├── lib/                         # MCP 客户端 / 推送 / Service Worker 封装
 │   ├── hooks/                       # React Hooks（模型列表 / TTS 播放…）
 │   ├── storage/                     # 本地存储 + Supabase 同步 + Provider 配置
-│   ├── constants/                   # AI 提示词叠层 / 客厅角色
+│   ├── constants/                   # AI 提示词叠层 / 客厅角色 / 封存开关
 │   ├── utils/                       # 记忆检索 / 时间线注入 / 用量统计…
 │   ├── supabase/                    # Supabase 客户端与类型
 │   ├── styles/                      # 全局样式
@@ -486,11 +519,11 @@ Hamster-Nest/
 ├── supabase/
 │   ├── functions/                   # Deno Edge Functions
 │   │   ├── _shared/                 #   公共库（auth 统一鉴权 / quota 额度 / time / mcp_common）
-│   │   ├── hamster-mcp/             #   时间轴 · 仪表盘 · Feed · 备忘录 · 游记
+│   │   ├── hamster-mcp/             #   时间轴 · 仪表盘 · 备忘录 · 游记 · 设备与步数
 │   │   ├── hamster-knowledge-mcp/   #   知识库 · 档案 · 囤粮处 · 灵感札记
 │   │   ├── hamster-reading-mcp/     #   阅读 · 书摘 · 旁批
-│   │   ├── hamster-lounge-mcp/      #   客厅 · 议事厅 · 日记本
-│   │   ├── hamster-life-mcp/        #   地图 · 咖啡 · 麦当劳 · TTS
+│   │   ├── hamster-lounge-mcp/      #   客厅 · 议事厅 · 日记本 · 信箱
+│   │   ├── hamster-life-mcp/        #   地图 · 咖啡 · 麦当劳 · TTS · 音乐
 │   │   ├── hamster-print-mcp/       #   Mac mini 动作 · 打印 / 发推投递与状态查询
 │   │   ├── openrouter-chat/         #   LLM 对话网关（受保护函数）
 │   │   ├── openrouter-models/       #   模型列表
@@ -503,6 +536,8 @@ Hamster-Nest/
 │   │   ├── wechat-reply/            #   微信桥模型回复
 │   │   ├── tts-generate/            #   TTS 语音生成
 │   │   ├── device-report/           #   设备状态上报（共享密钥）
+│   │   ├── device-sync/             #   App 设备状态同步（用户 JWT）
+│   │   ├── health-sync/             #   HealthKit 七天步数汇总与 AI 授权
 │   │   ├── mail-ingest/             #   Syzygy 信箱收信入口（共享密钥）
 │   │   └── letter-generate|check/   #   定时信件（已弃用封存）
 │   └── migrations/                  # 数据库迁移
