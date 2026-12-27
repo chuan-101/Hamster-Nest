@@ -5448,6 +5448,19 @@ export type Database = {
         }
         Returns: Json
       }
+      commit_gemini_weekly_digest: {
+        Args: {
+          p_date: string
+          p_draft: Json
+          p_overview_id: string
+          p_overview_version: string
+          p_read_at: string
+          p_revision: string
+          p_sources: string[]
+          p_task: string
+        }
+        Returns: Json
+      }
       complete_quest: {
         Args: { p_note?: string; p_quest_id: string; p_user_id?: string }
         Returns: Json
