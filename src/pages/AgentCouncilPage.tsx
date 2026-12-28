@@ -1,3 +1,4 @@
+import { miniWriteError } from '../lib/mini-maintenance'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import ConfirmDialog from '../components/ConfirmDialog'
@@ -365,7 +366,7 @@ const AgentCouncilPage = () => {
       await refresh()
     } catch (saveError) {
       console.warn('发起提案失败', saveError)
-      setError('发起提案失败，请稍后重试')
+      setError(miniWriteError(saveError, '发起提案失败，请稍后重试'))
     } finally {
       setSaving(false)
     }
@@ -397,7 +398,7 @@ const AgentCouncilPage = () => {
       await refresh()
     } catch (saveError) {
       console.warn('提交评估失败', saveError)
-      setError('提交评估失败，请稍后重试')
+      setError(miniWriteError(saveError, '提交评估失败，请稍后重试'))
     } finally {
       setSaving(false)
     }
@@ -429,7 +430,7 @@ const AgentCouncilPage = () => {
       await refresh()
     } catch (decideError) {
       console.warn('拍板失败', decideError)
-      setError('拍板失败，请稍后重试')
+      setError(miniWriteError(decideError, '拍板失败，请稍后重试'))
     } finally {
       setSaving(false)
     }

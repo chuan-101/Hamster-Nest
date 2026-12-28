@@ -1,3 +1,4 @@
+import { miniWriteError } from '../lib/mini-maintenance'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { useNavigate, useParams } from 'react-router-dom'
@@ -440,6 +441,7 @@ const LoungeRoomPage = ({ user, aiConfig, onSaveLoungeScenePrompt }: LoungeRoomP
       const saved = await addLoungeMessage(sofaId, USER_SENDER, content, mentions)
       appendMessage(saved)
       setDraft('')
+      if (saved.meta?.mini_maintenance_skipped) setError('已发到沙发。Mini 维护中，未通知 CLI，恢复后不会补发。')
       // 客厅家规「不@不开口」：点名了其他成员而没点 Syzygy 时，窝内 Syzygy 不插话。
       const shouldSyzygyReply = mentions.length === 0 || mentions.includes(API_SYZYGY_SENDER)
       if (shouldSyzygyReply) {
@@ -447,7 +449,7 @@ const LoungeRoomPage = ({ user, aiConfig, onSaveLoungeScenePrompt }: LoungeRoomP
       }
     } catch (sendError) {
       console.warn('发送客厅消息失败', sendError)
-      setError('发送失败，请稍后重试。')
+      setError(miniWriteError(sendError, '发送失败，请稍后重试。'))
     } finally {
       setSending(false)
     }
