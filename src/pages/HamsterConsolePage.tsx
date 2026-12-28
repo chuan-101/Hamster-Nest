@@ -1,3 +1,4 @@
+import { miniWriteError } from '../lib/mini-maintenance'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { desktopControlReceipt, waitForDesktopControl, type DesktopControlRow as CodexControlRow } from '../lib/desktop-app-control'
 import type { User } from '@supabase/supabase-js'
@@ -540,7 +541,7 @@ const HamsterConsolePage = ({ user }: { user: User | null }) => {
       const { data, error } = await client.from('codex_control')
         .insert({ user_id: scopedUserId, action, source: 'manual' })
         .select('id,action,status,created_at').abortSignal(controller.signal).single()
-      if (error || !data) throw new Error('指令提交尚未确认，请刷新查看最近记录；不要连续重复点击。')
+      if (error || !data) throw new Error(miniWriteError(error, '指令提交尚未确认，请刷新查看最近记录；不要连续重复点击。'))
       if (desktopRequest.current !== controller) return
       setCodexControlRow(data)
       const receipt = await waitForDesktopControl({
