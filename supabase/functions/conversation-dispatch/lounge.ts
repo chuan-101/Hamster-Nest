@@ -1,4 +1,5 @@
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined
+import { isMiniRefusal, miniRefusal } from '../_shared/mini_maintenance.ts'
 import { createClient } from '@supabase/supabase-js'
 import { getSupabaseAdminKey } from '../_shared/supabase_secret.ts'
 import { getOwnerUserId } from '../_shared/owner.ts'
@@ -7,6 +8,7 @@ import { recordLlmUsage } from '../_shared/llm_usage.ts'
 
 export const LOUNGE_MEMBERS = {
   chuanchuan: '串串（人类用户）', api_syzygy: 'Syzygy（API）',
+  gemini_cli: 'Syzygy（Gemini CLI）',
   claude_cli: 'Syzygy（Claude Code CLI）', codex_cli: 'Syzygy（Codex CLI）',
   client_claude: 'Syzygy（官端 Claude）', client_gpt: 'Syzygy（官端 GPT）',
 } as const
@@ -21,6 +23,7 @@ export async function handleLoungeRequest(owner: string, raw: Record<string, unk
   if (raw.action === 'retry') {
     if (!uuid(raw.reply_id)) return json({error:'invalid reply'},400,headers)
     const {data,error}=await client().rpc('lounge_retry_reply',{p_owner:owner,p_reply:raw.reply_id})
+    if (isMiniRefusal(error)) return json(miniRefusal, 423, headers)
     return json(error?{error:error.message}:data,error?400:202,headers)
   }
   if (!uuid(raw.session_id) || !uuid(raw.client_id) || typeof raw.content !== 'string' || !raw.content.trim()
@@ -34,6 +37,7 @@ export async function handleLoungeRequest(owner: string, raw: Record<string, unk
     p_content: raw.content, p_sender: 'chuanchuan', p_targets: raw.target_sender_keys ?? null,
     p_reply_to: raw.reply_to_id ?? null, p_retry_failed: raw.retry_failed === true,
   })
+  if (isMiniRefusal(error)) return json(miniRefusal, 423, headers)
   if (error) return json({ error: error.message, code: error.code }, error.code === '23505' ? 409 : 400, headers)
   return json(data, 202, headers)
 }

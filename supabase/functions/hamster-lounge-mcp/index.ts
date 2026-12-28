@@ -156,7 +156,7 @@ serveMcp('hamster-lounge-mcp', (server) => {
       p_client_id:requestId,p_content:content,p_sender:sender,p_targets:mentions ?? [],p_reply_to:reply_to_id ?? null})
     if(error) return errorResult(error)
 
-    return jsonResult({...data, request_id: requestId, receipt_note: '消息已存储，派发由服务端负责；不要重复post。was_duplicate表示本次未新建或重新领取执行，reply_reused表示沿用回复记录。'})
+    return jsonResult({...data, request_id: requestId, receipt_note: data?.message?.meta?.mini_maintenance_skipped ? '已发到沙发。Mini 维护中，未通知 CLI，恢复后不会补发。' : '消息已存储，派发由服务端负责；不要重复post。was_duplicate表示本次未新建或重新领取执行，reply_reused表示沿用回复记录。'})
   })
 
   server.registerTool('council_post', {
