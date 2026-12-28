@@ -4,6 +4,7 @@ import { WebStandardStreamableHTTPServerTransport } from 'npm:@modelcontextproto
 import { Hono } from 'npm:hono@^4.9.7'
 import { createClient } from 'npm:@supabase/supabase-js@2.110.8'
 import { isMcpKeyAuthorized } from './mcp_key_auth.ts'
+import { isMiniRefusal, miniMcpRefusal } from './mini_maintenance.ts'
 import { getOwnerUserId } from './owner.ts'
 import { getSupabaseAdminKey } from './supabase_secret.ts'
 import { isAllowedBrowserOrigin } from './cors.ts'
@@ -51,6 +52,7 @@ export const jsonResult = (value: unknown) => ({
 })
 
 export const errorResult = (err: unknown) => {
+  if (isMiniRefusal(err)) return miniMcpRefusal()
   let msg: string
   if (err instanceof Error) {
     msg = err.message

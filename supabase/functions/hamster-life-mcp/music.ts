@@ -1,3 +1,4 @@
+import { isMiniRefusal, miniMcpRefusal } from '../_shared/mini_maintenance.ts'
 import { z } from 'npm:zod@^4.1.13'
 import type { McpServer } from 'npm:@modelcontextprotocol/sdk@1.25.3/server/mcp.js'
 import { supabase, USER_ID, jsonResult } from '../_shared/mcp_common.ts'
@@ -17,6 +18,7 @@ export function registerMusicTools(server: McpServer) {
       const reusable = cached?.find(r => r.status === 'done' || Date.now() - Date.parse(r.created_at) < 120000)
       if (reusable) return jsonResult(reusable)
       const result = await supabase.from('music_search_requests').insert({ user_id: USER_ID, query, requested_by }).select('*').single()
+      if (isMiniRefusal(result.error)) return miniMcpRefusal()
       return result.error ? fail() : jsonResult(result.data)
     } catch { return fail() }
   })

@@ -2,6 +2,7 @@
 import { handleLoungeRequest, handleLoungeWorker } from './lounge.ts'
 import { verifyConversationUser } from './auth.ts'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import { isMiniRefusal, miniRefusal } from '../_shared/mini_maintenance.ts'
 import { getOwnerUserId } from '../_shared/owner.ts'
 import { getSupabaseAdminKey } from '../_shared/supabase_secret.ts'
 import {
@@ -606,6 +607,7 @@ Deno.serve(async (request) => {
   })
 
   if (error) {
+    if (isMiniRefusal(error)) return jsonResponse(miniRefusal, 423, corsHeaders)
     const status = mapRpcErrorStatus(error.code)
     console.error('[conversation-dispatch] prepare RPC failed', {
       code: error.code,

@@ -1,5 +1,6 @@
 /// <reference types="npm:@supabase/functions-js@2.110.8/src/edge-runtime.d.ts" />
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import { isMiniRefusal, miniRefusal } from '../_shared/mini_maintenance.ts'
 import { getOwnerUserId } from '../_shared/owner.ts'
 import {
   buildRuntimeControlCorsHeaders,
@@ -128,6 +129,7 @@ Deno.serve(async (request) => {
   })
 
   if (error) {
+    if (isMiniRefusal(error)) return jsonResponse(miniRefusal, 423, corsHeaders)
     const status = mapRpcErrorStatus(error.code)
     console.error('[runtime-control] prepare RPC failed', {
       code: error.code,
